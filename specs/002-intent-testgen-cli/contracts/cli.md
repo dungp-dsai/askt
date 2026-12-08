@@ -20,7 +20,8 @@ Extends bootstrap CLI (`--help`, `--version`). New verbs below.
 | `--list-engines` | Print engines for that verb and exit 0 |
 | `-o` / `--output DIR` | Override artifact root (default `<skill>/.askt`) |
 | `--refresh` | (**generate**) Force re-extract before generate |
-| Quiet / JSON-only | Optional; human summary is default |
+
+Quiet / JSON-only machine modes are **deferred** for v1; human summary on stdout is the default (artifacts still written under `.askt/`).
 
 ## Streams & exits
 

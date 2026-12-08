@@ -7,10 +7,10 @@
 | Field | Rules |
 |-------|--------|
 | `path` | Existing directory |
-| `skill_doc` | Primary doc present (default `SKILL.md`) |
+| `skill_doc` | Primary doc present; v1 requires `SKILL.md` at skill root |
 | `scripts` | Optional `scripts/` tree (`.py` scanned for behaviors) |
 
-**Validation**: Missing/invalid package → CLI error, exit ≠ 0.
+**Validation**: Missing/invalid package (including missing `SKILL.md`) → CLI error, exit ≠ 0.
 
 ### Intent
 

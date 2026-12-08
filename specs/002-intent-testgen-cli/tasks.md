@@ -35,10 +35,10 @@ description: "Task list for intent extraction and test generation CLI"
 
 **⚠️ CRITICAL**: No user story work until this phase completes
 
-- [ ] T005 Define `SkillPackage` view and validation in `src/askt/skill/models.py` and `src/askt/skill/loader.py` per `data-model.md` (`Skill Package.path`, `Skill Package.skill_doc`, `Skill Package.scripts`)
-- [ ] T006 [P] Implement artifact paths/schema constants in `src/askt/artifacts/paths.py` and `src/askt/artifacts/schema.py` (`Extraction Artifact.schema_version`, default `<skill>/.askt/`)
-- [ ] T007 Implement read/write store in `src/askt/artifacts/store.py` for `extract.json` / `generate.json` envelopes including `engine` stamp per `data-model.md` (`Extraction Artifact.engine`)
-- [ ] T008 [P] Add shared domain dataclasses/TypedDicts for Intent/Behavior/Candidate in `src/askt/skill/models.py` (or `src/askt/models.py`) citing `data-model.md` (`Intent.id`, `Intent.statement`, `Intent.source`, `Intent.checkability`, `Behavior.id`, `Test Case Candidate.id`, `Test Case Candidate.intent_ids`, `Test Case Candidate.class`)
+- [ ] T005 Define `SkillPackage` view and validation in `src/askt/skill/models.py` and `src/askt/skill/loader.py` per `data-model.md` (`Skill Package.path`, `Skill Package.skill_doc` as required `SKILL.md`, `Skill Package.scripts`)
+- [ ] T006 [P] Implement artifact paths/schema constants in `src/askt/artifacts/paths.py` and `src/askt/artifacts/schema.py` citing `data-model.md` (`Extraction Artifact.schema_version`, `Generation Artifact.schema_version`, default `<skill>/.askt/`)
+- [ ] T007 Implement read/write store in `src/askt/artifacts/store.py` for `extract.json` / `generate.json` envelopes citing `data-model.md` (`Extraction Artifact.engine`, `Extraction Artifact.skill`, `Generation Artifact.engine`, `Generation Artifact.source_extract`)
+- [ ] T008 [P] Add shared domain dataclasses/TypedDicts for Intent/Behavior/Candidate in `src/askt/skill/models.py` (or `src/askt/models.py`) citing `data-model.md` (`Intent.id`, `Intent.statement`, `Intent.expected_result`, `Intent.source`, `Intent.checkability`, `Intent.classification_rule`, `Behavior.id`, `Behavior.description`, `Behavior.source`, `Behavior.kind`, `Test Case Candidate.id`, `Test Case Candidate.intent_ids`, `Test Case Candidate.purpose`, `Test Case Candidate.class`)
 - [ ] T009 Refactor `src/askt/cli.py` to argparse subparsers preserving `--help`/`--version` and placeholders for `doctor`/`extract`/`generate`
 - [ ] T010 [P] Add failing CLI dispatch smoke tests in `tests/test_cli_dispatch.py` asserting unknown subcommand fails and help lists future verbs
 
@@ -60,12 +60,12 @@ description: "Task list for intent extraction and test generation CLI"
 ### Implementation for User Story 1
 
 - [ ] T013 [US1] Implement Extractor protocol + `run_extract` in `src/askt/extract/api.py`
-- [ ] T014 [US1] Implement extract registry with default `deterministic` in `src/askt/extract/registry.py` per `data-model.md` (`Extract / Generate Engine.name`, `Extract / Generate Engine.default`)
-- [ ] T015 [US1] Implement deterministic doc+AST extractor in `src/askt/extract/deterministic.py` producing `Intent`/`Behavior`/`undeclared` per `data-model.md`
+- [ ] T014 [US1] Implement extract registry with default `deterministic` in `src/askt/extract/registry.py` per `data-model.md` (`Extract / Generate Engine.name`, `Extract / Generate Engine.version`, `Extract / Generate Engine.requires_llm`, `Extract / Generate Engine.default`)
+- [ ] T015 [US1] Implement deterministic doc+AST extractor in `src/askt/extract/deterministic.py` citing `data-model.md` (`Intent.id`, `Intent.statement`, `Intent.expected_result`, `Intent.source`, `Behavior.id`, `Behavior.description`, `Behavior.source`, `Behavior.kind`, Undeclared Behavior linkage)
 - [ ] T016 [US1] Apply checkability stub-or-call in extract path via `src/askt/classify/checkability.py` setting `Intent.checkability` and `Intent.classification_rule` per `data-model.md`
 - [ ] T017 [US1] Implement human extract summary printer in `src/askt/report/terminal.py`
 - [ ] T018 [US1] Wire `askt extract` in `src/askt/cli.py` (skill path, `-o`, `--list-engines`, `--extractor`) per `contracts/cli.md`
-- [ ] T019 [US1] Ensure extract writes `Extraction Artifact` via `src/askt/artifacts/store.py` including `Extraction Artifact.mode` and intents/behaviors/undeclared lists
+- [ ] T019 [US1] Ensure extract writes `Extraction Artifact` via `src/askt/artifacts/store.py` citing `data-model.md` (`Extraction Artifact.mode`, `Extraction Artifact.skill`, `Extraction Artifact.intents`, `Extraction Artifact.behaviors`, `Extraction Artifact.undeclared`, `Extraction Artifact.engine`)
 
 **Checkpoint**: Both fixtures extract deterministically; youtube-watcher shows undeclared when scripts present
 
@@ -79,19 +79,19 @@ description: "Task list for intent extraction and test generation CLI"
 
 ### Tests for User Story 2
 
-- [ ] T020 [P] [US2] Add failing tests in `tests/test_cli_generate.py` for auto-extract, reuse vs `--refresh`, dual-class counts, intent linkage
+- [ ] T020 [P] [US2] Add failing tests in `tests/test_cli_generate.py` for auto-extract, reuse vs `--refresh`, dual-class counts, intent linkage, and stable candidate ids across two identical runs
 - [ ] T021 [P] [US2] Add unit tests in `tests/test_checkability.py` for script/live/both rules on sample intent statements
 
 ### Implementation for User Story 2
 
 - [ ] T022 [US2] Complete deterministic classifier rules in `src/askt/classify/checkability.py` per `data-model.md` (`Intent.checkability`)
 - [ ] T023 [US2] Implement Generator protocol + `run_generate` in `src/askt/generate/api.py`
-- [ ] T024 [US2] Implement generate registry default `deterministic` in `src/askt/generate/registry.py`
-- [ ] T025 [US2] Implement deterministic generator emitting script-checkable declarative specs and live-agent cases in `src/askt/generate/deterministic.py` citing `data-model.md` (`Test Case Candidate.class`, script fields `inputs`/`expectations`/`assertions`, live `prompt`)
-- [ ] T026 [US2] Implement generate orchestration (load/missing extract/auto-extract/`--refresh`) in `src/askt/generate/api.py` or `src/askt/cli.py` per FR-002a/b
+- [ ] T024 [US2] Implement generate registry default `deterministic` in `src/askt/generate/registry.py` per `data-model.md` (`Extract / Generate Engine.name`, `Extract / Generate Engine.version`, `Extract / Generate Engine.requires_llm`, `Extract / Generate Engine.default`)
+- [ ] T025 [US2] Implement deterministic generator emitting script-checkable declarative specs and live-agent cases in `src/askt/generate/deterministic.py` citing `data-model.md` (`Test Case Candidate.purpose`, `Test Case Candidate.class`, script `inputs`/`expectations`/`assertions`, live `prompt`/`expected_output`)
+- [ ] T026 [US2] Implement generate orchestration (skill-path only; load/missing extract/auto-extract/`--refresh`) in `src/askt/generate/api.py` or `src/askt/cli.py` per FR-002/FR-002a/b
 - [ ] T027 [US2] Extend `src/askt/report/terminal.py` for generate class counts and per-intent classification summary
-- [ ] T028 [US2] Wire `askt generate` in `src/askt/cli.py` (`--refresh`, `-o`, `--generator`, `--list-engines`)
-- [ ] T029 [US2] Write `Generation Artifact` via `src/askt/artifacts/store.py` with `counts`, `intent_classifications`, non-empty `Test Case Candidate.intent_ids`
+- [ ] T028 [US2] Wire `askt generate` in `src/askt/cli.py` (`--refresh`, `-o`, `--generator`, `--list-engines`) per `contracts/cli.md` (no standalone extract-file arg)
+- [ ] T029 [US2] Write `Generation Artifact` via `src/askt/artifacts/store.py` citing `data-model.md` (`Generation Artifact.schema_version`, `Generation Artifact.engine`, `Generation Artifact.source_extract`, `Generation Artifact.candidates`, `Generation Artifact.counts`, `Generation Artifact.intent_classifications`, `Test Case Candidate.intent_ids`)
 
 **Checkpoint**: Generate works on both fixtures; SC-002b reuse/refresh behavior covered by tests
 
@@ -113,9 +113,9 @@ description: "Task list for intent extraction and test generation CLI"
 - [ ] T032 [US3] Implement LLM config loader in `src/askt/llm/config.py` for `LLM Configuration.base_url`, `LLM Configuration.api_key`, `LLM Configuration.model`, `LLM Configuration.privacy_ack` per `data-model.md`
 - [ ] T033 [P] [US3] Implement OpenAI-compatible client in `src/askt/llm/client.py`
 - [ ] T034 [US3] Implement readiness report in `src/askt/llm/doctor.py` and wire `askt doctor` in `src/askt/cli.py`
-- [ ] T035 [US3] Implement extract `llm` engine in `src/askt/extract/llm_enrich.py` and register with `requires_llm=true`
-- [ ] T036 [US3] Implement generate `llm` engine in `src/askt/generate/llm_generate.py` and register with `requires_llm=true`
-- [ ] T037 [US3] Wire `--llm` mapping + privacy warning in `src/askt/report/terminal.py` / `src/askt/cli.py`; ensure no LLM call without opt-in
+- [ ] T035 [US3] Implement extract `llm` engine in `src/askt/extract/llm_enrich.py` and register citing `data-model.md` (`Extract / Generate Engine.requires_llm` = true, `Extract / Generate Engine.name`/`version`)
+- [ ] T036 [US3] Implement generate `llm` engine in `src/askt/generate/llm_generate.py` and register citing `data-model.md` (`Extract / Generate Engine.requires_llm` = true, `Extract / Generate Engine.name`/`version`)
+- [ ] T037 [US3] Wire `--llm` mapping + privacy warning in `src/askt/report/terminal.py` / `src/askt/cli.py`; fail closed on missing config or LLM call failure (FR-015); never call LLM without opt-in
 
 **Checkpoint**: Doctor green/red accurate; deterministic path never calls network
 
@@ -135,7 +135,7 @@ description: "Task list for intent extraction and test generation CLI"
 
 - [ ] T039 [US4] Polish argparse help/epilog strings in `src/askt/cli.py` per `contracts/cli.md`
 - [ ] T040 [US4] Ensure errors go to stderr and success summaries to stdout across `src/askt/cli.py` and `src/askt/report/terminal.py`
-- [ ] T041 [US4] Update `README.md` setup path: install → doctor → extract → optional LLM → generate
+- [ ] T041 [US4] Update `README.md` setup path (install → doctor → extract → optional LLM → generate) and FR-014a OpenAI-compatible mapping examples (incl. NVIDIA Build–style base URL + key + model)
 
 **Checkpoint**: New user can identify verbs from help alone
 
@@ -155,7 +155,7 @@ description: "Task list for intent extraction and test generation CLI"
 ### Implementation for User Story 5
 
 - [ ] T044 [US5] Expose `--list-engines` output formatting in `src/askt/extract/registry.py` / `src/askt/generate/registry.py` (or shared helper) including default marker per `data-model.md` (`Extract / Generate Engine.default`)
-- [ ] T045 [US5] Ensure every successful artifact write records `engine.name`/`engine.version` in `src/askt/artifacts/store.py`
+- [ ] T045 [US5] Verify (tests/assertions) every successful artifact write records `Extraction Artifact.engine` / `Generation Artifact.engine` (`name`/`version`) via `src/askt/artifacts/store.py` (implementation landed in T007/T019/T029)
 - [ ] T046 [US5] Document how to add an in-tree engine (protocol + register) in `README.md`
 
 **Checkpoint**: Second engine selectable; SC-009/SC-010 satisfied
@@ -165,9 +165,10 @@ description: "Task list for intent extraction and test generation CLI"
 ## Phase 8: Polish & Cross-Cutting Concerns
 
 - [ ] T047 [P] Align README with `specs/002-intent-testgen-cli/quickstart.md` scenarios
-- [ ] T048 [P] Add `.askt/` to root `.gitignore` recommendation note / pattern if appropriate for repo fixtures policy
+- [ ] T048 [P] Consolidate `.askt/` gitignore guidance: ensure root `.gitignore` / README match T004 recommendation (fixtures policy)
 - [ ] T049 Run quickstart validation scenarios 1–5 locally; record LLM scenario 6 as optional
 - [ ] T050 [P] Ensure `CHANGELOG.md` notes extract/generate/doctor user-visible commands
+- [ ] T051 Implement skill size/time guard in `src/askt/skill/loader.py` (or extract/generate entry) so oversized inputs fail with a clear “too large” message; document the bound in `README.md`
 
 ---
 
@@ -245,6 +246,9 @@ Task: "T033 llm client"
 ## Notes
 
 - Cite `data-model.md` entity.field in implementing tasks above  
-- `--llm` never auto-enables from env alone  
+- `--llm` never auto-enables from env alone; `--llm` failures fail closed (FR-015)  
+- Generate is skill-path-first only in v1 (FR-002)  
 - No executable pytest emission by default  
+- Quiet/JSON-only modes deferred  
 - Third-party entry-point plugins deferred; in-tree registry only for v1  
+- Analysis remediation 2026-12-08: I1/C1/I2 + field citations + T051 size guard

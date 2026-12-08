@@ -21,12 +21,15 @@ Default root: `<skill>/.askt/`. Override with `--output`. Docs recommend gitigno
 
 `engine` MUST be present on every successful write (SC-010).
 
+**Terminology**: Intent uses `checkability` (`script-checkable` | `live-agent` | `both`). Each candidate uses `class` (`script-checkable` | `live-agent` only). Artifact `counts` keys use underscores (`script_checkable`, `live_agent`) while enum string values keep hyphens.
+
 ## `extract.json` (minimum)
 
-- `intents[]`: `id`, `statement`, `source`, `checkability`, `classification_rule`
-- `behaviors[]`: `id`, `description`, `source`
+- `intents[]`: `id`, `statement`, `expected_result?`, `source`, `checkability`, `classification_rule`
+- `behaviors[]`: `id`, `description`, `source`, `kind?`
 - `undeclared[]`: behavior ids or objects not linked to docs
 - `mode`: `deterministic` | `llm`
+- `skill`: path/name reference (envelope)
 
 ## `generate.json` (minimum)
 
@@ -36,6 +39,7 @@ Default root: `<skill>/.askt/`. Override with `--output`. Docs recommend gitigno
 - `counts`: `{ "script_checkable": N, "live_agent": M }`
 - `intent_classifications`: map of intent id → checkability
 - `source_extract`: pointer to extract engine/schema_version used
+- `schema_version` + `engine` on envelope (same as common envelope)
 
 ## Compatibility
 

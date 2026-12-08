@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-08
 
-**Status**: Draft
+**Status**: Ready for implementation
 
 **Input**: User description: "Based on skill-testing-baseline, one CLI for intents extraction and one for test cases generation. Generalize for any skills (not only youtube-watcher). Perfectly setup and configure LLM when using the package. Learn terminal/design patterns from NVIDIA SkillEvaluator and similar agent frameworks."
 
@@ -50,7 +50,7 @@ A skill author (or CI job) takes extracted intents—or runs generation against 
 
 **Why this priority**: The research baseline relied on hand-written, skill-specific tests; productizing dual-class generation for any skill is the core leap from the prototype and aligns with SkillEvaluator-style eval datasets plus harness checks.
 
-**Independent Test**: Run the test-generation command on a skill (or on a prior extraction artifact); receive linked candidates that include both script-checkable and live-agent tags where applicable; confirm output is not hard-coded to a single example skill.
+**Independent Test**: Run the test-generation command on a skill path (auto-loading or creating `<skill>/.askt/extract.json` as needed); receive linked candidates that include both script-checkable and live-agent tags where applicable; confirm output is not hard-coded to a single example skill.
 
 **Acceptance Scenarios**:
 
@@ -97,7 +97,7 @@ A user learns a small command set under the single `askt` CLI: extract intents, 
 
 1. **Given** `askt` is installed, **When** the user runs top-level help, **Then** intents extraction, test generation, and readiness appear as first-class commands (or clearly named equivalents).
 2. **Given** any of those commands, **When** the user passes `-h`/`--help`, **Then** required arguments (skill path), output options, and LLM mode options are documented.
-3. **Given** a successful run, **When** the user does not request quiet/machine mode, **Then** progress and a short summary appear on the terminal; details can be written to a report file.
+3. **Given** a successful run, **When** the user runs extract/generate/doctor in v1 (no quiet/JSON-only mode yet), **Then** progress and a short summary appear on the terminal; machine-readable details are under `<skill>/.askt/` (or `-o`).
 4. **Given** failure, **When** the command exits, **Then** stderr carries the reason and exit code is non-zero for CI.
 
 ---
@@ -124,10 +124,10 @@ A contributor or power user improves extraction or generation by adding or selec
 - Skill has docs but no scripts: extraction still returns doc intents; undeclared code behaviors are empty or explicitly “no code scanned.”
 - Skill has scripts but sparse docs: undeclared behaviors dominate; generation may produce fewer high-confidence cases and must say so.
 - Empty or malformed skill folder: fail fast with validation errors.
-- Partial LLM outage mid-run: fail clearly or fall back to deterministic mode per documented policy (default: fail if LLM mode was explicitly required; fall back if LLM was optional).
+- Partial LLM outage mid-run under `--llm` (or an LLM-required engine): fail closed with a clear error and non-zero exit—do not silently fall back to deterministic output for that run.
 - Privacy: `--llm` sends skill-derived content off-machine; warning is required unless suppressed; opt-out does not imply silent auto-LLM without `--llm`.
-- Re-running generation with the same inputs: ids remain stable enough for diffing (same intent set → same case ids), or changes are reported explicitly.
-- Very large skills: command either completes within documented time bounds or fails with a clear “too large / truncated” message—must not hang indefinitely.
+- Re-running generation with the same inputs: ids MUST be stable for diffing (same engine + same intent set → same case ids).
+- Very large skills: command MUST enforce a documented size/time guard (refuse or truncate with a clear message)—must not hang indefinitely.
 - Selecting an engine that requires LLM without opt-in/config: fail with guidance (same as `--llm` missing config), or refuse selection if the engine declares LLM-required.
 - Two engines writing the same default artifact paths: last successful run wins unless the user sets a distinct output path; report always names the engine used.
 - Stale extract after skill edits: user must pass refresh (or delete the artifact); generate does not auto-detect mtime staleness in v1.
@@ -137,7 +137,7 @@ A contributor or power user improves extraction or generation by adding or selec
 ### Functional Requirements
 
 - **FR-001**: The product MUST expose intents extraction as a first-class `askt` command that accepts a skill directory path.
-- **FR-002**: The product MUST expose test-case generation as a first-class `askt` command that accepts a skill directory path and/or a prior extraction artifact.
+- **FR-002**: The product MUST expose test-case generation as a first-class `askt` command that accepts a skill directory path; extraction input is loaded from (or written to) the skill’s artifact root (`<skill>/.askt/` or `--output`), not from a standalone extract-file CLI argument in v1.
 - **FR-002a**: When generate is invoked with a skill path and no usable extraction artifact exists under the default (or specified) location, the product MUST automatically run extract first (honoring the same LLM opt-in flag as generate), persist the extract artifact, then generate.
 - **FR-002b**: When a usable extraction artifact already exists, generate MUST reuse it by default and MUST NOT re-run extract unless the user passes an explicit refresh flag; refresh MUST re-run extract (honoring `--llm` if set) before generate.
 - **FR-003**: Extraction and generation MUST work for arbitrary skills that follow the supported skill package layout (documentation entry file plus optional scripts/assets)—NOT only a single example skill.
@@ -159,7 +159,7 @@ A contributor or power user improves extraction or generation by adding or selec
 - **FR-013**: The product MUST provide a readiness command that reports LLM/provider configuration status and whether deterministic-only vs LLM-assisted modes are available.
 - **FR-014**: For v1, official LLM-assisted support MUST be an **OpenAI-compatible** HTTP configuration: API base URL, API key, and model id, discoverable via documented environment and/or user config; readiness MUST validate these three; missing config MUST yield actionable errors.
 - **FR-014a**: Docs MUST show how common hosted endpoints (including NVIDIA Build–style OpenAI-compatible APIs) map onto that single configuration shape—without requiring a separate vendor-specific integration as the only path.
-- **FR-015**: When LLM mode is requested but unavailable, the CLI MUST fail closed with guidance—or, if the user selected optional enrichment, continue in deterministic mode and state that enrichment was skipped.
+- **FR-015**: When `--llm` is set (or an engine with `requires_llm=true` is selected) and configuration is missing, incomplete, or the remote call fails, the CLI MUST fail closed with actionable stderr guidance and a non-zero exit—MUST NOT silently fall back to deterministic results for that run. Deterministic mode applies only when the user did not request LLM.
 - **FR-016**: Package documentation MUST include a setup path: install → readiness check → deterministic extract → optional LLM config → LLM-assisted extract/generate.
 - **FR-017**: Command help text MUST document skill path usage, output options, and LLM mode selection without requiring the user to open a separate guide for the happy path.
 - **FR-018**: Extraction and generation outputs MUST be suitable as inputs to later test execution / reporting features (stable ids, intent links), even if execution is out of scope for this feature.
@@ -207,7 +207,9 @@ A contributor or power user improves extraction or generation by adding or selec
 ## Assumptions
 
 - Commands ship as subcommands of the existing `askt` CLI (not separate unrelated binaries), preserving a single installable product surface per the constitution; “one CLI for extraction and one for generation” means two command verbs under `askt`.
-- Supported skill layout aligns with common Agent Skills packages: a primary skill document (e.g. `SKILL.md`) plus optional scripts and assets; exact filename conventions follow project standards documented at implement time.
+- Supported skill layout for v1: primary document MUST be `SKILL.md` at the skill root, plus optional `scripts/` (and other assets); missing `SKILL.md` → invalid skill.
+- v1 generate is skill-path-first only; consuming a prior extract means reading `<skill>/.askt/extract.json` (or `--output`), not a separate “generate from file” verb/arg.
+- Quiet / JSON-only machine modes are deferred; v1 default is human summary on stdout plus machine-readable artifacts under `.askt/`.
 - This feature covers **extract** and **generate** (plus readiness/LLM setup UX). Full test **execution**, fuzzing, mutation scoring, and live agent evaluation remain adjacent/future capabilities unless already present from earlier work.
 - Deterministic extraction and generation are the default path (inspired by the skill-testing-baseline’s rule/static approach, generalized); LLM-assisted mode is optional enrichment only when explicitly opted in (e.g. `--llm`), never auto-selected just because keys are present.
 - Test generation produces **candidates** for human or CI review in **both** classes (script-checkable and live-agent) in one run; script-checkable content is a **declarative check spec** in the artifact (not executable project tests by default); default write location is `<skill>/.askt/`; automatic merge into a project’s suite may require an explicit write/confirm flag in a later feature.

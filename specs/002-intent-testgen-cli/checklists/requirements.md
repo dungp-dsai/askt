@@ -38,3 +38,4 @@
 - LLM “provider/config/readiness” and “engines/registry” are user-facing extension UX, not a mandated framework.
 - Out of scope called out: full execution, fuzz, mutation, live agent eval; third-party plugin packaging MAY be later.
 - Ready for `/speckit-plan`.
+- Analysis remediation (2026-12-08): FR-002 skill-path-only; FR-015 fail-closed under `--llm`; field citations + size guard in tasks; quiet mode deferred.
