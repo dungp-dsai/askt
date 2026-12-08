@@ -401,6 +401,17 @@ Feature design docs:
 - **CI:** [`.github/workflows/ci.yml`](.github/workflows/ci.yml) — `pytest` on CPython 3.10–3.13  
 - **CD:** [`.github/workflows/release.yml`](.github/workflows/release.yml) — version tag → TestPyPI → verify → maintainer promote → PyPI → GitHub Release  
 
+**Versioning:** the git tag is the source of truth. On `vX.Y.Z`, Release CI **rewrites** `pyproject.toml` `version` to match the tag before build/publish (no more “tag out of sync” failures).
+
+Preferred local release:
+
+```bash
+./scripts/release.sh 0.1.1
+# bumps pyproject.toml, commits, tags v0.1.1, pushes branch + tag
+```
+
+Or manually: bump `pyproject.toml`, commit, `git tag v0.1.1 && git push origin v0.1.1` — CI still syncs from the tag if you forget the bump.
+
 Changelog: [CHANGELOG.md](CHANGELOG.md).
 
 ---
