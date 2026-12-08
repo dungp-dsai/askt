@@ -13,8 +13,8 @@ from askt.extract import registry as extract_registry
 from askt.extract.api import run_extract
 from askt.generate import registry as generate_registry
 from askt.generate.api import run_generate
-from askt.llm.config import load_llm_config, require_llm_config
-from askt.llm.doctor import doctor_report
+from askt.llm.config import require_llm_config
+from askt.llm.doctor import run_doctor
 from askt.report.terminal import (
     emit_privacy_warning,
     print_extract_summary,
@@ -40,8 +40,8 @@ def build_parser() -> argparse.ArgumentParser:
             "  askt extract path/to/skill --llm\n"
             "\n"
             "Artifacts default to <skill>/.askt/ (recommend gitignoring .askt/). "
-            "LLM uses OpenAI-compatible ASKT_LLM_BASE_URL, ASKT_LLM_API_KEY, "
-            "ASKT_LLM_MODEL."
+            "LLM setup: run `askt doctor` interactively, or set "
+            "ASKT_LLM_BASE_URL / ASKT_LLM_API_KEY / ASKT_LLM_MODEL for CI."
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
@@ -56,8 +56,27 @@ def build_parser() -> argparse.ArgumentParser:
 
     doctor = sub.add_parser(
         "doctor",
-        help="Report LLM/provider readiness and available modes",
-        description="Check deterministic vs LLM-assisted readiness.",
+        help="Report LLM readiness; interactive setup on a TTY when missing",
+        description=(
+            "Check deterministic vs LLM-assisted readiness. On an interactive "
+            "terminal, offers guided OpenAI-compatible setup when LLM is not "
+            "configured. Use --setup to reconfigure. Use --non-interactive in CI."
+        ),
+    )
+    doctor.add_argument(
+        "--setup",
+        action="store_true",
+        help="Force interactive LLM setup / reconfigure (requires TTY)",
+    )
+    doctor.add_argument(
+        "--non-interactive",
+        action="store_true",
+        help="Never prompt; print status and setup hints only",
+    )
+    doctor.add_argument(
+        "--no-verify",
+        action="store_true",
+        help="During setup, skip the connectivity verification prompt",
     )
     doctor.set_defaults(handler="_doctor")
 
@@ -139,9 +158,12 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _cmd_doctor(_args: argparse.Namespace) -> int:
-    sys.stdout.write(doctor_report())
-    return 0
+def _cmd_doctor(args: argparse.Namespace) -> int:
+    return run_doctor(
+        setup=bool(getattr(args, "setup", False)),
+        non_interactive=bool(getattr(args, "non_interactive", False)),
+        no_verify=bool(getattr(args, "no_verify", False)),
+    )
 
 
 def _resolve_engine_name(*, llm: bool, named: str | None, kind: str) -> str | None:

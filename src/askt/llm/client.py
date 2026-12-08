@@ -28,13 +28,13 @@ def chat_completion(
             "temperature": 0,
         }
     ).encode("utf-8")
+    headers = {"Content-Type": "application/json"}
+    if config.api_key:
+        headers["Authorization"] = f"Bearer {config.api_key}"
     req = urllib.request.Request(
         url,
         data=body,
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Bearer {config.api_key}",
-        },
+        headers=headers,
         method="POST",
     )
     try:

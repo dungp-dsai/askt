@@ -9,6 +9,28 @@ import pytest
 
 from support import FIXTURES
 
+_LLM_ENV_KEYS = (
+    "ASKT_LLM_BASE_URL",
+    "ASKT_LLM_API_KEY",
+    "ASKT_LLM_MODEL",
+    "ASKT_LLM_PRIVACY_ACK",
+    "OPENAI_API_KEY",
+    "OPENAI_BASE_URL",
+    "OPENAI_MODEL",
+    "OPENAI_API_BASE",
+)
+
+
+@pytest.fixture
+def isolated_config_home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Isolate user LLM config and clear LLM env vars."""
+    home = tmp_path / "askt-config"
+    home.mkdir()
+    monkeypatch.setenv("ASKT_CONFIG_HOME", str(home))
+    for key in _LLM_ENV_KEYS:
+        monkeypatch.delenv(key, raising=False)
+    return home
+
 
 @pytest.fixture
 def youtube_skill() -> Path:

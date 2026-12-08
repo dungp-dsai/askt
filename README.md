@@ -46,7 +46,7 @@ Deterministic by default. LLM enrichment only with explicit `--llm`.
 2. **`generate`** — From those intents, emit **dual-class candidates**:
    - **script-checkable** — declarative check specs (`inputs` / `expectations` / `assertions`) for a future harness
    - **live-agent** — prompts + expected outcomes for agent evaluation
-3. **`doctor`** — Report whether deterministic mode works and whether OpenAI-compatible LLM settings are ready.
+3. **`doctor`** — Report readiness; on a TTY, interactively set up OpenAI-compatible LLM settings when missing (Hermes/OpenClaw-style).
 
 **Not in scope yet:** running those candidates as pytest, live agent scoring, fuzz/mutation. Generate writes JSON under `.askt/` for **review**—not executable `test_*.py` files by default.
 
@@ -110,7 +110,7 @@ ls tests/fixtures/skills/youtube-watcher/.askt/
 3. Review stdout + `extract.json`
 4. `askt generate path/to/skill`
 5. Review `generate.json` candidates
-6. *(Optional)* configure LLM → `askt extract … --llm` / `askt generate … --llm`
+6. *(Optional)* `askt doctor` (interactive LLM setup) → `askt extract … --llm` / `askt generate … --llm`
 
 ---
 
@@ -148,23 +148,23 @@ askt --version
 
 ### `askt doctor`
 
-Report deterministic vs LLM-assisted readiness. **Does not call the network.** Exit `0` even when LLM config is missing (it reports status).
+Report deterministic vs LLM-assisted readiness. On an **interactive TTY**, if LLM is not configured, offers **Configure LLM now? [Y/n]** and walks through base URL, API key, and model (optional verify). When already configured, prints status only—use `--setup` to reconfigure.
 
 ```bash
 askt doctor
+askt doctor --non-interactive    # CI: never prompt
+askt doctor --setup              # reconfigure (TTY required)
+askt doctor --setup --no-verify  # save without connectivity check
 askt doctor -h
 ```
 
-**Example output (LLM not configured):**
+| Flag | Meaning |
+|------|---------|
+| `--setup` | Force interactive setup / reconfigure |
+| `--non-interactive` | Never prompt (also auto when not a TTY) |
+| `--no-verify` | Skip verify prompt during setup |
 
-```text
-askt doctor — LLM / mode readiness
-
-Deterministic extract/generate: available (no network required)
-LLM-assisted mode (--llm): NOT ready
-  Missing: ASKT_LLM_BASE_URL, ASKT_LLM_API_KEY, ASKT_LLM_MODEL
-  ...
-```
+Status shows `configured (verified)` vs `configured (unverified)` vs `NOT ready`, plus `source: environment | user-config`.
 
 ---
 
@@ -265,29 +265,34 @@ Override the directory with `-o` / `--output`.
 
 ## LLM configuration
 
-LLM is **opt-in**. Credentials in the environment never auto-enable LLM mode—you must pass `--llm` (or select the `llm` engine by name).
+LLM is **opt-in** (`--llm`). **Preferred setup:** run `askt doctor` on a TTY and follow prompts. Settings persist under `~/.config/askt/llm.json` (or `$ASKT_CONFIG_HOME/llm.json`), mode `0600`. Empty API key is allowed only for `localhost` / `127.0.0.1` / `::1`.
 
-### Environment variables
+**Precedence:** if all of `ASKT_LLM_BASE_URL`, `ASKT_LLM_API_KEY`, and `ASKT_LLM_MODEL` are set in the environment, that **full env profile** wins over the saved file (CI-friendly).
 
-| Variable | Required for `--llm` | Purpose |
-|----------|----------------------|---------|
-| `ASKT_LLM_BASE_URL` | Yes | OpenAI-compatible API base (e.g. `https://api.openai.com/v1`) |
-| `ASKT_LLM_API_KEY` | Yes | API key |
-| `ASKT_LLM_MODEL` | Yes | Model id |
-| `ASKT_LLM_PRIVACY_ACK` | No | Set to `1` / `true` to suppress the privacy warning |
+### Environment variables (CI / automation)
 
-Aliases also accepted: `OPENAI_API_KEY`, `OPENAI_BASE_URL` / `OPENAI_API_BASE`, `OPENAI_MODEL`.
+| Variable | Purpose |
+|----------|---------|
+| `ASKT_LLM_BASE_URL` | OpenAI-compatible API base |
+| `ASKT_LLM_API_KEY` | API key (may be empty for local hosts) |
+| `ASKT_LLM_MODEL` | Model id |
+| `ASKT_LLM_PRIVACY_ACK` | Set to `1` to suppress the `--llm` privacy warning |
+| `ASKT_CONFIG_HOME` | Override directory for `llm.json` |
+
+Aliases: `OPENAI_API_KEY`, `OPENAI_BASE_URL` / `OPENAI_API_BASE`, `OPENAI_MODEL`.
 
 ```bash
+askt doctor                  # interactive: Configure now? → save profile
+askt extract ./my-skill --llm
+
+# Or CI:
 export ASKT_LLM_BASE_URL="https://api.openai.com/v1"
 export ASKT_LLM_API_KEY="sk-..."
 export ASKT_LLM_MODEL="gpt-4o-mini"
-
-askt doctor
-askt extract ./my-skill --llm
+askt doctor --non-interactive
 ```
 
-NVIDIA Build–style (and other) OpenAI-compatible endpoints use the **same three settings**—no vendor-specific SDK.
+NVIDIA Build–style endpoints use the same three settings—no vendor SDK.
 
 ### Privacy
 

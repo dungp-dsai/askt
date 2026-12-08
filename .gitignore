@@ -62,3 +62,6 @@ Thumbs.db
 # askt skill artifacts (recommend gitignoring per-skill .askt/)
 .askt/
 **/.askt/
+
+# Local LLM user config if someone points ASKT_CONFIG_HOME at the repo
+llm.json

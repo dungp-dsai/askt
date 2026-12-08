@@ -22,8 +22,8 @@ description: "Task list for interactive LLM setup and doctor"
 
 **Purpose**: Module skeletons for store/wizard/verify
 
-- [ ] T001 Create `src/askt/llm/paths.py`, `src/askt/llm/store.py`, `src/askt/llm/wizard.py`, `src/askt/llm/verify.py` stubs per plan.md
-- [ ] T002 [P] Add pytest helpers for `ASKT_CONFIG_HOME` isolation in `tests/conftest.py` (or `tests/support.py`)
+- [X] T001 Create `src/askt/llm/paths.py`, `src/askt/llm/store.py`, `src/askt/llm/wizard.py`, `src/askt/llm/verify.py` stubs per plan.md
+- [X] T002 [P] Add pytest helpers for `ASKT_CONFIG_HOME` isolation in `tests/conftest.py` (or `tests/support.py`)
 
 ---
 
@@ -33,12 +33,12 @@ description: "Task list for interactive LLM setup and doctor"
 
 **⚠️ CRITICAL**: No user story work until this phase completes
 
-- [ ] T003 Implement config path resolution in `src/askt/llm/paths.py` (`ASKT_CONFIG_HOME` / XDG / `~/.config/askt/llm.json` per `contracts/llm-config-file.md`)
-- [ ] T004 Implement load/save in `src/askt/llm/store.py` with atomic write and mode `0600`, citing `data-model.md` (`LLM Profile.schema_version`, `LLM Profile.base_url`, `LLM Profile.api_key`, `LLM Profile.model`, `LLM Profile.verified_at`, `LLM Profile.updated_at`)
-- [ ] T005 Extend `src/askt/llm/config.py` with URL/host validation and local-empty-key rules citing `data-model.md` (`LLM Profile.base_url`, `LLM Profile.api_key`, `LLM Profile.model`)
-- [ ] T006 Implement effective resolve (env full profile else file) in `src/askt/llm/config.py` citing `data-model.md` (`Effective Configuration.base_url`, `Effective Configuration.api_key`, `Effective Configuration.model`, `Effective Configuration.source`, `Effective Configuration.verification`, `Effective Configuration.privacy_ack`)
-- [ ] T007 [P] Add unit tests in `tests/test_llm_store.py` for round-trip, permissions, and cancel-safe no-partial-write
-- [ ] T008 [P] Add unit tests in `tests/test_llm_config_resolve.py` for env-over-file, local empty key allow/deny, incomplete → not ready
+- [X] T003 Implement config path resolution in `src/askt/llm/paths.py` (`ASKT_CONFIG_HOME` / XDG / `~/.config/askt/llm.json` per `contracts/llm-config-file.md`)
+- [X] T004 Implement load/save in `src/askt/llm/store.py` with atomic write and mode `0600`, citing `data-model.md` (`LLM Profile.schema_version`, `LLM Profile.base_url`, `LLM Profile.api_key`, `LLM Profile.model`, `LLM Profile.verified_at`, `LLM Profile.updated_at`)
+- [X] T005 Extend `src/askt/llm/config.py` with URL/host validation and local-empty-key rules citing `data-model.md` (`LLM Profile.base_url`, `LLM Profile.api_key`, `LLM Profile.model`)
+- [X] T006 Implement effective resolve (env full profile else file) in `src/askt/llm/config.py` citing `data-model.md` (`Effective Configuration.base_url`, `Effective Configuration.api_key`, `Effective Configuration.model`, `Effective Configuration.source`, `Effective Configuration.verification`, `Effective Configuration.privacy_ack`)
+- [X] T007 [P] Add unit tests in `tests/test_llm_store.py` for round-trip, permissions, and cancel-safe no-partial-write
+- [X] T008 [P] Add unit tests in `tests/test_llm_config_resolve.py` for env-over-file, local empty key allow/deny, incomplete → not ready
 
 **Checkpoint**: Store + resolve work with `ASKT_CONFIG_HOME`; existing `--llm` call sites can switch to new resolver next
 
@@ -52,16 +52,16 @@ description: "Task list for interactive LLM setup and doctor"
 
 ### Tests for User Story 1
 
-- [ ] T009 [P] [US1] Add failing tests in `tests/test_llm_wizard.py` for default-yes configure prompt, field order, cancel/decline, masked key output
-- [ ] T010 [P] [US1] Extend `tests/test_cli_doctor.py` for interactive path via injectable doctor entry (or wizard unit) completing save
+- [X] T009 [P] [US1] Add failing tests in `tests/test_llm_wizard.py` for default-yes configure prompt, field order, cancel/decline, masked key output
+- [X] T010 [P] [US1] Extend `tests/test_cli_doctor.py` for interactive path via injectable doctor entry (or wizard unit) completing save
 
 ### Implementation for User Story 1
 
-- [ ] T011 [US1] Implement injectable IO wizard in `src/askt/llm/wizard.py` citing `data-model.md` (`Setup Session.interactive`, `Setup Session.cancelled`, `Setup Session.verify_requested`)
-- [ ] T012 [US1] Implement connectivity check in `src/askt/llm/verify.py` citing `data-model.md` (`Verification Result.ok`, `Verification Result.error`, `Verification Result.checked_at`) using `src/askt/llm/client.py`
-- [ ] T013 [US1] Rewrite readiness formatting in `src/askt/llm/doctor.py` citing `data-model.md` (`Readiness Report.deterministic_ok`, `Readiness Report.llm_status`, `Readiness Report.missing`, `Readiness Report.source`, `Readiness Report.masked_key`)
-- [ ] T014 [US1] Wire interactive doctor flow in `src/askt/cli.py` + `src/askt/llm/doctor.py` (TTY detect, Configure now? default yes, wizard, privacy before verify, persist) per `contracts/cli-doctor.md`
-- [ ] T015 [US1] Point `require_llm_config` / `load_llm_config` consumers in `src/askt/cli.py` at effective resolver so saved profile enables `--llm`
+- [X] T011 [US1] Implement injectable IO wizard in `src/askt/llm/wizard.py` citing `data-model.md` (`Setup Session.interactive`, `Setup Session.cancelled`, `Setup Session.verify_requested`)
+- [X] T012 [US1] Implement connectivity check in `src/askt/llm/verify.py` citing `data-model.md` (`Verification Result.ok`, `Verification Result.error`, `Verification Result.checked_at`) using `src/askt/llm/client.py`
+- [X] T013 [US1] Rewrite readiness formatting in `src/askt/llm/doctor.py` citing `data-model.md` (`Readiness Report.deterministic_ok`, `Readiness Report.llm_status`, `Readiness Report.missing`, `Readiness Report.source`, `Readiness Report.masked_key`)
+- [X] T014 [US1] Wire interactive doctor flow in `src/askt/cli.py` + `src/askt/llm/doctor.py` (TTY detect, Configure now? default yes, wizard, privacy before verify, persist) per `contracts/cli-doctor.md`
+- [X] T015 [US1] Point `require_llm_config` / `load_llm_config` consumers in `src/askt/cli.py` at effective resolver so saved profile enables `--llm`
 
 **Checkpoint**: Interactive setup works with fake IO; `--llm` reads user-config when env unset
 
@@ -75,13 +75,13 @@ description: "Task list for interactive LLM setup and doctor"
 
 ### Tests for User Story 2
 
-- [ ] T016 [P] [US2] Add CLI tests in `tests/test_cli_doctor.py` for `--non-interactive` no-prompt, missing guidance, `--setup` without TTY → non-zero
+- [X] T016 [P] [US2] Add CLI tests in `tests/test_cli_doctor.py` for `--non-interactive` no-prompt, missing guidance, `--setup` without TTY → non-zero
 
 ### Implementation for User Story 2
 
-- [ ] T017 [US2] Add `--non-interactive` (and auto non-TTY) handling in `src/askt/cli.py` / `src/askt/llm/doctor.py` citing `data-model.md` (`Setup Session.interactive`)
-- [ ] T018 [US2] Print copy-pasteable env + “run askt doctor on a TTY” guidance in `src/askt/llm/doctor.py` when not ready (non-interactive)
-- [ ] T019 [US2] Document flags in `askt doctor -h` via `src/askt/cli.py` per `contracts/cli-doctor.md`
+- [X] T017 [US2] Add `--non-interactive` (and auto non-TTY) handling in `src/askt/cli.py` / `src/askt/llm/doctor.py` citing `data-model.md` (`Setup Session.interactive`)
+- [X] T018 [US2] Print copy-pasteable env + “run askt doctor on a TTY” guidance in `src/askt/llm/doctor.py` when not ready (non-interactive)
+- [X] T019 [US2] Document flags in `askt doctor -h` via `src/askt/cli.py` per `contracts/cli-doctor.md`
 
 **Checkpoint**: Piped/`--non-interactive` doctor never blocks
 
@@ -95,14 +95,14 @@ description: "Task list for interactive LLM setup and doctor"
 
 ### Tests for User Story 3
 
-- [ ] T020 [P] [US3] Add tests in `tests/test_llm_verify.py` for pass/fail mock and verified_at updates citing `data-model.md` (`LLM Profile.verified_at`)
-- [ ] T021 [P] [US3] Add tests in `tests/test_llm_wizard.py` / `tests/test_cli_doctor.py` for `--setup` defaults, keep-key, `--no-verify`, skip-verify → unverified
+- [X] T020 [P] [US3] Add tests in `tests/test_llm_verify.py` for pass/fail mock and verified_at updates citing `data-model.md` (`LLM Profile.verified_at`)
+- [X] T021 [P] [US3] Add tests in `tests/test_llm_wizard.py` / `tests/test_cli_doctor.py` for `--setup` defaults, keep-key, `--no-verify`, skip-verify → unverified
 
 ### Implementation for User Story 3
 
-- [ ] T022 [US3] Implement `--setup` / `--no-verify` flags and reconfigure defaults in `src/askt/cli.py` and `src/askt/llm/wizard.py` citing `data-model.md` (`Setup Session.force_setup`, `Setup Session.verify_requested`)
-- [ ] T023 [US3] Ensure failed verify never sets verified status in `src/askt/llm/doctor.py` / `src/askt/llm/store.py` citing `data-model.md` (`Readiness Report.llm_status`, `LLM Profile.verified_at`)
-- [ ] T024 [US3] Plain `askt doctor` when configured skips wizard (status only) in `src/askt/llm/doctor.py` per clarification
+- [X] T022 [US3] Implement `--setup` / `--no-verify` flags and reconfigure defaults in `src/askt/cli.py` and `src/askt/llm/wizard.py` citing `data-model.md` (`Setup Session.force_setup`, `Setup Session.verify_requested`)
+- [X] T023 [US3] Ensure failed verify never sets verified status in `src/askt/llm/doctor.py` / `src/askt/llm/store.py` citing `data-model.md` (`Readiness Report.llm_status`, `LLM Profile.verified_at`)
+- [X] T024 [US3] Plain `askt doctor` when configured skips wizard (status only) in `src/askt/llm/doctor.py` per clarification
 
 **Checkpoint**: Reconfigure + verify policies match clarifications B/A
 
@@ -116,13 +116,13 @@ description: "Task list for interactive LLM setup and doctor"
 
 ### Tests for User Story 4
 
-- [ ] T025 [P] [US4] Add integration tests in `tests/test_llm_config_resolve.py` / `tests/test_cli_doctor.py` for file-only ready and env override `Effective Configuration.source`
+- [X] T025 [P] [US4] Add integration tests in `tests/test_llm_config_resolve.py` / `tests/test_cli_doctor.py` for file-only ready and env override `Effective Configuration.source`
 
 ### Implementation for User Story 4
 
-- [ ] T026 [US4] Ensure doctor prints config path when `source=user-config` in `src/askt/llm/doctor.py`
-- [ ] T027 [US4] Update `README.md` doctor-first LLM setup (interactive) + env for CI; mention `--setup`, verified vs unverified
-- [ ] T028 [US4] Confirm extract/generate `--llm` error text points users to `askt doctor` in `src/askt/cli.py` / `src/askt/llm/config.py`
+- [X] T026 [US4] Ensure doctor prints config path when `source=user-config` in `src/askt/llm/doctor.py`
+- [X] T027 [US4] Update `README.md` doctor-first LLM setup (interactive) + env for CI; mention `--setup`, verified vs unverified
+- [X] T028 [US4] Confirm extract/generate `--llm` error text points users to `askt doctor` in `src/askt/cli.py` / `src/askt/llm/config.py`
 
 **Checkpoint**: Happy path needs no manual exports on interactive machines
 
@@ -130,10 +130,10 @@ description: "Task list for interactive LLM setup and doctor"
 
 ## Phase 7: Polish & Cross-Cutting Concerns
 
-- [ ] T029 [P] Align README with `specs/003-interactive-llm-setup/quickstart.md` scenarios
-- [ ] T030 [P] Note interactive doctor in `CHANGELOG.md`
-- [ ] T031 Run quickstart scenarios 1–5 locally (6–7 optional/network); fix gaps
-- [ ] T032 [P] Add `.gitignore` note if needed so user `llm.json` is never committed from repo tooling paths
+- [X] T029 [P] Align README with `specs/003-interactive-llm-setup/quickstart.md` scenarios
+- [X] T030 [P] Note interactive doctor in `CHANGELOG.md`
+- [X] T031 Run quickstart scenarios 1–5 locally (6–7 optional/network); fix gaps
+- [X] T032 [P] Add `.gitignore` note if needed so user `llm.json` is never committed from repo tooling paths
 
 ---
 
