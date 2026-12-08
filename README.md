@@ -2,7 +2,7 @@
 
 `askt` is a CLI testing framework for skills / agent evaluation workflows.
 
-This repository bootstrap ships a minimal installable CLI (`--help` / `--version`), automated tests, CI on CPython 3.10–3.13, and a gated release path to TestPyPI then production PyPI.
+Extract intents from any Agent Skills–style package, generate dual-class test candidates (script-checkable declarative specs + live-agent cases), and verify OpenAI-compatible LLM readiness—deterministic by default, LLM only with `--llm`.
 
 ## Requirements
 
@@ -16,74 +16,69 @@ source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 ```
 
+## Setup path
+
+1. Install `askt`
+2. `askt doctor` — confirm deterministic mode; see missing LLM env vars if any
+3. `askt extract path/to/skill` — deterministic intents under `<skill>/.askt/`
+4. Optional LLM: set OpenAI-compatible env, then `askt extract path/to/skill --llm`
+5. `askt generate path/to/skill` — dual-class candidates (auto-extract if needed)
+
+### LLM configuration (OpenAI-compatible)
+
+```bash
+export ASKT_LLM_BASE_URL="https://api.openai.com/v1"   # or NVIDIA Build / other compatible base
+export ASKT_LLM_API_KEY="..."
+export ASKT_LLM_MODEL="gpt-4o-mini"
+# Optional: suppress privacy warning
+export ASKT_LLM_PRIVACY_ACK=1
+```
+
+NVIDIA Build–style OpenAI-compatible APIs use the same three settings (base URL + key + model)—no separate vendor SDK required.
+
+### Artifacts & gitignore
+
+Default artifacts live under `<skill>/.askt/` (`extract.json`, `generate.json`). **Recommend gitignoring `.askt/`** unless your team intentionally commits golden fixtures. Override with `-o` / `--output`.
+
+Skill size guard: scanned `SKILL.md` + `scripts/**/*.py` must stay under **~2MB** or the CLI fails with a clear “too large” error.
+
 ## CLI
 
 ```bash
 askt --help
 askt --version
-askt                 # shows help, exits 0
-askt --not-a-real-flag   # non-zero + stderr
+askt doctor
+askt extract path/to/skill
+askt extract path/to/skill --list-engines
+askt generate path/to/skill
+askt generate path/to/skill --refresh
+askt generate path/to/skill --llm
 ```
 
 `python -m askt` behaves the same as `askt`.
 
-## Tests
+### Engines
 
-Run the full suite with a single command:
+In-tree extract/generate engines register by name (`deterministic` default, `llm` with `--llm` or `--extractor`/`--generator`). To add an engine: implement the extract/generate callable, then `register(...)` in `askt.extract.registry` / `askt.generate.registry` (see `contracts/engines.md`).
+
+## Tests
 
 ```bash
 pytest
 ```
 
-Tests invoke the real `askt` entry point (console script when installed).
-
 ## Continuous integration
 
-GitHub Actions workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs `pytest` on Python **3.10–3.13** for pull requests and pushes to the default collaboration branches.
-
-**Recommended:** enable branch protection on the default branch and require the CI status checks before merge so failing tests cannot land unnoticed.
-
-CI never publishes packages or creates GitHub Releases.
+GitHub Actions workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs `pytest` on Python **3.10–3.13**.
 
 ## Release (CD)
 
 Workflow: [`.github/workflows/release.yml`](.github/workflows/release.yml)
 
-### Sequence
-
-1. Push a **version git tag** matching `pyproject.toml` (example: version `0.1.0` → tag `v0.1.0`):
-
-   ```bash
-   git tag v0.1.0
-   git push origin v0.1.0
-   ```
-
-2. Pipeline builds once, publishes to **TestPyPI**, then verifies `pip install askt==X.Y.Z` + `askt --version` / `askt --help`.
-3. **Production promote:** a maintainer/admin approves the GitHub Environment deployment named `pypi`.
-4. Same artifacts publish to **pypi.org**.
-5. Only after production publish succeeds, a **public GitHub Release** is created for the tag.
-
-TestPyPI success alone does **not** publish to production or create a GitHub Release.
-
-### One-time GitHub / PyPI setup
-
-1. Create GitHub Environments:
-   - `testpypi` (optional reviewers)
-   - `pypi` with **required reviewers** limited to repository **maintainers/admins** (this is the promote gate)
-2. Configure [Trusted Publishing](https://docs.pypi.org/trusted-publishers/) on **TestPyPI** and **PyPI** for this repository and `release.yml` (bind the `pypi` environment for production).
-3. Ensure the workflow has `id-token: write` on publish jobs (already set).
-
-### Production retry
-
-If TestPyPI publish + verify already succeeded and promote was approved but production publish failed, re-run the failed production / release jobs for that workflow run (or re-run from the promote job) without forcing a conflicting re-upload of an identical version already on TestPyPI. Do not create a public GitHub Release until production PyPI succeeds.
-
-### Verify TestPyPI manually
-
-```bash
-python -m venv /tmp/askt-testpypi && source /tmp/askt-testpypi/bin/activate
-pip install -i https://test.pypi.org/simple/ --extra-index-url https://pypi.org/simple/ askt==0.1.0
-askt --version
-```
+1. Push version tag matching `pyproject.toml` (e.g. `v0.1.0`)
+2. TestPyPI publish + verify
+3. Maintainer approve `pypi` environment → production PyPI
+4. GitHub Release after production publish
 
 ## Changelog
 
