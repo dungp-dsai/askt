@@ -1,0 +1,179 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build distributions
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate tag matches package version
+        id: meta
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          if [[ ! "$TAG" =~ ^v[0-9] ]]; then
+            echo "Tag '$TAG' is not a version tag (expected vX.Y.Z)"
+            exit 1
+          fi
+          PY_VERSION="$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")"
+          if [[ "$VERSION" != "$PY_VERSION" ]]; then
+            echo "Tag version '$VERSION' does not match pyproject.toml version '$PY_VERSION'"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Install build and test tools
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]" build
+
+      - name: Run tests before publish
+        run: pytest
+
+      - name: Build sdist and wheel
+        run: python -m build
+
+      - name: Upload distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+          if-no-files-found: error
+
+  publish-testpypi:
+    name: Publish to TestPyPI
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/askt
+    permissions:
+      id-token: write
+    steps:
+      - name: Download distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+
+      - name: Publish to TestPyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
+          verbose: true
+
+  verify-testpypi:
+    name: Verify TestPyPI install
+    needs: [build, publish-testpypi]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install from TestPyPI with retries
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          python -m pip install --upgrade pip
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            echo "Attempt $i: pip install askt==${VERSION} from TestPyPI"
+            if python -m pip install \
+              --index-url https://test.pypi.org/simple/ \
+              --extra-index-url https://pypi.org/simple/ \
+              "askt==${VERSION}"; then
+              break
+            fi
+            if [[ "$i" -eq 10 ]]; then
+              echo "Failed to install askt==${VERSION} from TestPyPI after retries"
+              exit 1
+            fi
+            sleep 15
+          done
+
+      - name: Smoke-test askt CLI
+        env:
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          askt --help
+          OUT="$(askt --version)"
+          echo "$OUT"
+          echo "$OUT" | grep -F "$VERSION"
+
+  publish-pypi:
+    name: "Production promote → Publish to PyPI"
+    needs: [build, verify-testpypi]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/askt
+    permissions:
+      id-token: write
+    steps:
+      - name: Download distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          verbose: true
+
+  github-release:
+    name: Create GitHub Release
+    needs: [build, publish-pypi]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          NOTES_FILE="$(mktemp)"
+          if [[ -f CHANGELOG.md ]]; then
+            # Extract section for this version when present; else short default.
+            awk -v ver="$VERSION" '
+              BEGIN {grab=0}
+              $0 ~ "^## \\[" ver "\\]" {grab=1; print; next}
+              grab && $0 ~ /^## / {exit}
+              grab {print}
+            ' CHANGELOG.md > "$NOTES_FILE"
+          fi
+          if [[ ! -s "$NOTES_FILE" ]]; then
+            echo "Release askt ${VERSION}" > "$NOTES_FILE"
+          fi
+          gh release create "$TAG" dist/* \
+            --title "askt ${VERSION}" \
+            --notes-file "$NOTES_FILE"

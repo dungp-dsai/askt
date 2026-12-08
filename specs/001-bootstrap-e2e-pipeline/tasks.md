@@ -26,11 +26,11 @@ description: "Task list for bootstrap end-to-end delivery pipeline"
 
 **Purpose**: Project initialization and basic structure
 
-- [ ] T001 Create source and test directories `src/askt/` and `tests/` per plan.md project structure
-- [ ] T002 Initialize Hatchling package metadata in `pyproject.toml` with build-system, `[project]` stub, `[project.scripts]`, and pytest/dev dependency group
-- [ ] T003 [P] Add `LICENSE` at repository root
-- [ ] T004 [P] Add skeleton `README.md` at repository root (install + run placeholders)
-- [ ] T005 [P] Add `CHANGELOG.md` at repository root with Unreleased / initial version section
+- [x] T001 Create source and test directories `src/askt/` and `tests/` per plan.md project structure
+- [x] T002 Initialize Hatchling package metadata in `pyproject.toml` with build-system, `[project]` stub, `[project.scripts]`, and pytest/dev dependency group
+- [x] T003 [P] Add `LICENSE` at repository root
+- [x] T004 [P] Add skeleton `README.md` at repository root (install + run placeholders)
+- [x] T005 [P] Add `CHANGELOG.md` at repository root with Unreleased / initial version section
 
 ---
 
@@ -40,9 +40,9 @@ description: "Task list for bootstrap end-to-end delivery pipeline"
 
 **⚠️ CRITICAL**: No user story work can begin until this phase is complete
 
-- [ ] T006 Set `Package Version.name` / `version` / `requires_python` in `pyproject.toml` per `data-model.md` (`Package Version.name` MUST be `askt`; `Package Version.version` PEP 440 e.g. `0.1.0`; `Package Version.requires_python` includes 3.10–3.13)
-- [ ] T007 Create package markers `src/askt/__init__.py` exporting a version helper consistent with installed metadata
-- [ ] T008 Wire console script `askt = "askt.cli:main"` in `pyproject.toml` `[project.scripts]` and add stub `src/askt/cli.py` with `main()` placeholder so editable install resolves the entry point
+- [x] T006 Set `Package Version.name` / `version` / `requires_python` in `pyproject.toml` per `data-model.md` (`Package Version.name` MUST be `askt`; `Package Version.version` PEP 440 e.g. `0.1.0`; `Package Version.requires_python` includes 3.10–3.13)
+- [x] T007 Create package markers `src/askt/__init__.py` exporting a version helper consistent with installed metadata
+- [x] T008 Wire console script `askt = "askt.cli:main"` in `pyproject.toml` `[project.scripts]` and add stub `src/askt/cli.py` with `main()` placeholder so editable install resolves the entry point
 
 **Checkpoint**: `pip install -e .` succeeds and `askt` is on PATH (may still be a stub)
 
@@ -58,14 +58,14 @@ description: "Task list for bootstrap end-to-end delivery pipeline"
 
 > Write these tests FIRST; ensure they FAIL against the stub before completing CLI implementation
 
-- [ ] T009 [P] [US1] Add failing CLI contract tests for help/version/bare/unknown-arg in `tests/test_cli.py` asserting `CLI Invocation.stdout` / `CLI Invocation.stderr` / `CLI Invocation.exit_code` per `data-model.md` and `contracts/cli.md`
+- [x] T009 [P] [US1] Add failing CLI contract tests for help/version/bare/unknown-arg in `tests/test_cli.py` asserting `CLI Invocation.stdout` / `CLI Invocation.stderr` / `CLI Invocation.exit_code` per `data-model.md` and `contracts/cli.md`
 
 ### Implementation for User Story 1
 
-- [ ] T010 [US1] Implement argparse CLI in `src/askt/cli.py` for bare invoke, `--help`/`-h`, `--version`/`-V`, and unknown-arg errors per `contracts/cli.md` (satisfy `CLI Invocation.stdout`, `CLI Invocation.stderr`, `CLI Invocation.exit_code` in `data-model.md`)
-- [ ] T011 [P] [US1] Implement `python -m askt` entry in `src/askt/__main__.py` delegating to `askt.cli:main`
-- [ ] T012 [US1] Ensure version output uses installed distribution metadata so displayed version equals `Package Version.version` from `data-model.md` / `pyproject.toml`
-- [ ] T013 [US1] Verify editable install: `pip install -e .` then manual `askt --help` / `askt --version` match `contracts/cli.md`
+- [x] T010 [US1] Implement argparse CLI in `src/askt/cli.py` for bare invoke, `--help`/`-h`, `--version`/`-V`, and unknown-arg errors per `contracts/cli.md` (satisfy `CLI Invocation.stdout`, `CLI Invocation.stderr`, `CLI Invocation.exit_code` in `data-model.md`)
+- [x] T011 [P] [US1] Implement `python -m askt` entry in `src/askt/__main__.py` delegating to `askt.cli:main`
+- [x] T012 [US1] Ensure version output uses installed distribution metadata so displayed version equals `Package Version.version` from `data-model.md` / `pyproject.toml`
+- [x] T013 [US1] Verify editable install: `pip install -e .` then manual `askt --help` / `askt --version` match `contracts/cli.md`
 
 **Checkpoint**: User Story 1 manually verifiable; T009 tests should pass once T010–T012 are done
 
@@ -79,13 +79,13 @@ description: "Task list for bootstrap end-to-end delivery pipeline"
 
 ### Tests for User Story 2
 
-- [ ] T014 [US2] Expand `tests/test_cli.py` so at least one test subprocess-invokes the real `askt` console script (not only in-process `main`) covering help and version
-- [ ] T015 [P] [US2] Add pytest config in `pyproject.toml` (`[tool.pytest.ini_options]`, testpaths) so `Automated Test Run.command` in `data-model.md` is a single `pytest` invocation
+- [x] T014 [US2] Expand `tests/test_cli.py` so at least one test subprocess-invokes the real `askt` console script (not only in-process `main`) covering help and version
+- [x] T015 [P] [US2] Add pytest config in `pyproject.toml` (`[tool.pytest.ini_options]`, testpaths) so `Automated Test Run.command` in `data-model.md` is a single `pytest` invocation
 
 ### Implementation for User Story 2
 
-- [ ] T016 [US2] Document the local test command in `README.md` (single command: `pytest`)
-- [ ] T017 [US2] Confirm full suite passes locally in under 2 minutes after editable install
+- [x] T016 [US2] Document the local test command in `README.md` (single command: `pytest`)
+- [x] T017 [US2] Confirm full suite passes locally in under 2 minutes after editable install
 
 **Checkpoint**: Contributors can prove CLI health with one documented command
 
@@ -99,11 +99,11 @@ description: "Task list for bootstrap end-to-end delivery pipeline"
 
 ### Implementation for User Story 3
 
-- [ ] T018 [US3] Create `.github/workflows/ci.yml` triggered on `pull_request` and push to default branch per `contracts/ci-cd.md` (`CI Run.trigger` in `data-model.md`)
-- [ ] T019 [US3] Add Python matrix 3.10–3.11–3.12–3.13 in `.github/workflows/ci.yml` mapping `CI Run.matrix_results` / `Automated Test Run.python_version` in `data-model.md`
-- [ ] T020 [US3] Implement CI steps in `.github/workflows/ci.yml`: checkout, setup-python, install package + pytest, run `pytest`; ensure job fails when tests fail (`CI Run.status`, `Automated Test Run.result` in `data-model.md`)
-- [ ] T021 [US3] Ensure `.github/workflows/ci.yml` has no publish/release steps (MUST NOT publish packages per `CI Run` / `contracts/ci-cd.md`)
-- [ ] T022 [US3] Document required CI status / branch-protection expectation for the default branch in `README.md`
+- [x] T018 [US3] Create `.github/workflows/ci.yml` triggered on `pull_request` and push to default branch per `contracts/ci-cd.md` (`CI Run.trigger` in `data-model.md`)
+- [x] T019 [US3] Add Python matrix 3.10–3.11–3.12–3.13 in `.github/workflows/ci.yml` mapping `CI Run.matrix_results` / `Automated Test Run.python_version` in `data-model.md`
+- [x] T020 [US3] Implement CI steps in `.github/workflows/ci.yml`: checkout, setup-python, install package + pytest, run `pytest`; ensure job fails when tests fail (`CI Run.status`, `Automated Test Run.result` in `data-model.md`)
+- [x] T021 [US3] Ensure `.github/workflows/ci.yml` has no publish/release steps (MUST NOT publish packages per `CI Run` / `contracts/ci-cd.md`)
+- [x] T022 [US3] Document required CI status / branch-protection expectation for the default branch in `README.md`
 
 **Checkpoint**: Remote CI gates changes on all supported Pythons
 
@@ -117,14 +117,14 @@ description: "Task list for bootstrap end-to-end delivery pipeline"
 
 ### Implementation for User Story 4
 
-- [ ] T023 [US4] Create `.github/workflows/release.yml` triggered only on version git tags `v*` validating `Version Git Tag.name` / `Version Git Tag.commit` vs `Package Version.version` per `data-model.md` and `contracts/ci-cd.md`
-- [ ] T024 [US4] Add build job in `.github/workflows/release.yml` that runs tests, builds sdist+wheel once, and uploads artifacts (`Release Publication.artifacts` in `data-model.md`)
-- [ ] T025 [US4] Add TestPyPI publish job in `.github/workflows/release.yml` uploading the same artifacts to test.pypi.org (`Release Publication.index` = testpypi; Trusted Publishing / OIDC preferred)
-- [ ] T026 [US4] Add TestPyPI verify job in `.github/workflows/release.yml` with clean-env install + `askt --version`/`--help` and bounded retries (`TestPyPI Gate.publish_status` / `TestPyPI Gate.verify_status` in `data-model.md`)
-- [ ] T027 [US4] Add production publish job in `.github/workflows/release.yml` using GitHub Environment `pypi` with required reviewers so `Production Promote.actor_role` is maintainer/admin-only per `data-model.md`; publish same artifacts to pypi.org only after approval
-- [ ] T028 [US4] Add GitHub Release job in `.github/workflows/release.yml` that runs only after production PyPI success, creating the public release for the tag (`GitHub Release` entity in `data-model.md`; attach dist artifacts)
-- [ ] T029 [US4] Document tag → TestPyPI → promote → PyPI → GitHub Release sequence and one-time Trusted Publishing / `pypi` environment setup in `README.md`
-- [ ] T030 [P] [US4] Document production retry without forced duplicate TestPyPI re-upload in `README.md` (partial failure path)
+- [x] T023 [US4] Create `.github/workflows/release.yml` triggered only on version git tags `v*` validating `Version Git Tag.name` / `Version Git Tag.commit` vs `Package Version.version` per `data-model.md` and `contracts/ci-cd.md`
+- [x] T024 [US4] Add build job in `.github/workflows/release.yml` that runs tests, builds sdist+wheel once, and uploads artifacts (`Release Publication.artifacts` in `data-model.md`)
+- [x] T025 [US4] Add TestPyPI publish job in `.github/workflows/release.yml` uploading the same artifacts to test.pypi.org (`Release Publication.index` = testpypi; Trusted Publishing / OIDC preferred)
+- [x] T026 [US4] Add TestPyPI verify job in `.github/workflows/release.yml` with clean-env install + `askt --version`/`--help` and bounded retries (`TestPyPI Gate.publish_status` / `TestPyPI Gate.verify_status` in `data-model.md`)
+- [x] T027 [US4] Add production publish job in `.github/workflows/release.yml` using GitHub Environment `pypi` with required reviewers so `Production Promote.actor_role` is maintainer/admin-only per `data-model.md`; publish same artifacts to pypi.org only after approval
+- [x] T028 [US4] Add GitHub Release job in `.github/workflows/release.yml` that runs only after production PyPI success, creating the public release for the tag (`GitHub Release` entity in `data-model.md`; attach dist artifacts)
+- [x] T029 [US4] Document tag → TestPyPI → promote → PyPI → GitHub Release sequence and one-time Trusted Publishing / `pypi` environment setup in `README.md`
+- [x] T030 [P] [US4] Document production retry without forced duplicate TestPyPI re-upload in `README.md` (partial failure path)
 
 **Checkpoint**: Full CD path matches clarifications and `contracts/ci-cd.md`
 
@@ -134,10 +134,10 @@ description: "Task list for bootstrap end-to-end delivery pipeline"
 
 **Purpose**: Docs and validation across stories
 
-- [ ] T031 [P] Align `README.md` with quickstart scenarios (local CLI, pytest, CI, release)
-- [ ] T032 [P] Ensure `CHANGELOG.md` has an entry for the first bootstrap version matching `Package Version.version`
-- [ ] T033 Run end-to-end checks from `specs/001-bootstrap-e2e-pipeline/quickstart.md` sections 1–3 locally; note CD sections 4–6 for first tagged release
-- [ ] T034 [P] Add `.gitignore` for Python artifacts (`.venv/`, `dist/`, `__pycache__/`, etc.) at repository root
+- [x] T031 [P] Align `README.md` with quickstart scenarios (local CLI, pytest, CI, release)
+- [x] T032 [P] Ensure `CHANGELOG.md` has an entry for the first bootstrap version matching `Package Version.version`
+- [x] T033 Run end-to-end checks from `specs/001-bootstrap-e2e-pipeline/quickstart.md` sections 1–3 locally; note CD sections 4–6 for first tagged release
+- [x] T034 [P] Add `.gitignore` for Python artifacts (`.venv/`, `dist/`, `__pycache__/`, etc.) at repository root
 
 ---
 
