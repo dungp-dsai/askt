@@ -58,3 +58,7 @@ Thumbs.db
 .env
 .env.*
 !.env.example
+
+# askt skill artifacts (recommend gitignoring per-skill .askt/)
+.askt/
+**/.askt/

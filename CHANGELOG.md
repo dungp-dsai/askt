@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `askt doctor` — OpenAI-compatible LLM readiness report
+- `askt extract` — deterministic (default) and `--llm` intent/behavior extraction for any `SKILL.md` package; artifacts under `<skill>/.askt/`
+- `askt generate` — dual-class candidates (script-checkable declarative specs + live-agent); auto-extract / `--refresh`
+- Pluggable extract/generate engine registries (`--list-engines`, `--extractor` / `--generator`)
+
 ## [0.1.0] - 2026-12-07
 
 ### Added
