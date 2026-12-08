@@ -29,8 +29,8 @@ dependencies = []
 askt = "askt.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/askt-dev/askt"
-Issues = "https://github.com/askt-dev/askt/issues"
+Homepage = "https://github.com/dungp-dsai/askt"
+Issues = "https://github.com/dungp-dsai/askt/issues"
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0"]

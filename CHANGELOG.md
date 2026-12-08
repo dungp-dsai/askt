@@ -9,10 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `askt doctor` — OpenAI-compatible LLM readiness report
+- `askt doctor` — OpenAI-compatible LLM readiness report; **interactive TTY setup** when missing (`--setup`, `--non-interactive`, `--no-verify`); persists user `llm.json`
 - `askt extract` — deterministic (default) and `--llm` intent/behavior extraction for any `SKILL.md` package; artifacts under `<skill>/.askt/`
 - `askt generate` — dual-class candidates (script-checkable declarative specs + live-agent); auto-extract / `--refresh`
 - Pluggable extract/generate engine registries (`--list-engines`, `--extractor` / `--generator`)
+- LLM config resolution: environment full profile overrides saved user config; `--llm` reads either source
 
 ## [0.1.0] - 2026-12-07
 
@@ -23,5 +24,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GitHub Actions CI on CPython 3.10–3.13
 - Release pipeline: version tag → TestPyPI → verify → maintainer promote → PyPI → GitHub Release
 
-[Unreleased]: https://github.com/askt-dev/askt/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/askt-dev/askt/releases/tag/v0.1.0
+[Unreleased]: https://github.com/dungp-dsai/askt/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/dungp-dsai/askt/releases/tag/v0.1.0

@@ -46,7 +46,7 @@ Deterministic by default. LLM enrichment only with explicit `--llm`.
 2. **`generate`** — From those intents, emit **dual-class candidates**:
    - **script-checkable** — declarative check specs (`inputs` / `expectations` / `assertions`) for a future harness
    - **live-agent** — prompts + expected outcomes for agent evaluation
-3. **`doctor`** — Report whether deterministic mode works and whether OpenAI-compatible LLM settings are ready.
+3. **`doctor`** — Report readiness; on a TTY, interactively set up OpenAI-compatible LLM settings when missing (Hermes/OpenClaw-style).
 
 **Not in scope yet:** running those candidates as pytest, live agent scoring, fuzz/mutation. Generate writes JSON under `.askt/` for **review**—not executable `test_*.py` files by default.
 
@@ -89,28 +89,27 @@ pip install askt
 Repo fixtures are under `tests/fixtures/skills/`. Prefer copying them (or using `/tmp`) so local `.askt/` runs do not confuse tests.
 
 ```bash
-# 1. Readiness (always works offline for deterministic mode)
+# 1. Readiness (deterministic always works; LLM setup is interactive on a TTY)
 askt doctor
+# If LLM is NOT ready → answer “Configure LLM now?” [Y/n], enter base URL / key / model
+# If already configured → status only (use `askt doctor --setup` to change it)
 
-# 2. Extract intents from a script-oriented skill
+# 2. Extract intents (deterministic; no LLM required)
 askt extract tests/fixtures/skills/youtube-watcher
 
 # 3. Generate candidates (auto-extracts if .askt/extract.json is missing)
 askt generate tests/fixtures/skills/text-summarizer
 
-# 4. Inspect artifacts
+# 4. Inspect artifacts (prefer a copy under /tmp so fixtures stay clean)
 ls tests/fixtures/skills/youtube-watcher/.askt/
-# extract.json   generate.json (after generate)
 ```
 
 **Recommended flow**
 
-1. `askt doctor`
-2. `askt extract path/to/skill`
-3. Review stdout + `extract.json`
-4. `askt generate path/to/skill`
-5. Review `generate.json` candidates
-6. *(Optional)* configure LLM → `askt extract … --llm` / `askt generate … --llm`
+1. `askt doctor` — confirm deterministic OK; optionally configure LLM
+2. `askt extract path/to/skill` — review intents / undeclared behaviors
+3. `askt generate path/to/skill` — review dual-class candidates in `.askt/generate.json`
+4. *(Optional)* `askt extract … --llm` / `askt generate … --llm` after doctor setup (or CI env vars)
 
 ---
 
@@ -148,22 +147,45 @@ askt --version
 
 ### `askt doctor`
 
-Report deterministic vs LLM-assisted readiness. **Does not call the network.** Exit `0` even when LLM config is missing (it reports status).
+Report deterministic vs LLM-assisted readiness. On an **interactive TTY**, if LLM is not configured, offers **Configure LLM now? [Y/n]** and walks through base URL, API key, and model (optional verify). When already configured, prints status only—use `--setup` to reconfigure.
 
 ```bash
 askt doctor
+askt doctor --non-interactive    # CI: never prompt
+askt doctor --setup              # reconfigure (TTY required)
+askt doctor --setup --no-verify  # save without connectivity check
 askt doctor -h
 ```
 
-**Example output (LLM not configured):**
+| Flag | Meaning |
+|------|---------|
+| `--setup` | Force interactive setup / reconfigure |
+| `--non-interactive` | Never prompt (also auto when not a TTY) |
+| `--no-verify` | Skip verify prompt during setup |
+
+**Status values**
+
+| Status | Meaning |
+|--------|---------|
+| `NOT ready` | No usable env profile or saved `llm.json` |
+| `configured (unverified)` | Saved/env credentials present; verify skipped or failed |
+| `configured (verified)` | Connectivity check succeeded during setup |
+
+Also prints `source: environment | user-config`, masked `api_key`, and (for user-config) the `config:` file path (e.g. `~/.config/askt/llm.json`).
+
+**Example (already configured via doctor):**
 
 ```text
 askt doctor — LLM / mode readiness
 
 Deterministic extract/generate: available (no network required)
-LLM-assisted mode (--llm): NOT ready
-  Missing: ASKT_LLM_BASE_URL, ASKT_LLM_API_KEY, ASKT_LLM_MODEL
-  ...
+LLM-assisted mode (--llm): configured (unverified)
+  source: user-config
+  base_url: https://api.example.com/v1
+  model: gpt-4o-mini
+  api_key: ****mini
+  config: /Users/you/.config/askt/llm.json
+  privacy warning: will show on --llm (set ASKT_LLM_PRIVACY_ACK=1 to suppress)
 ```
 
 ---
@@ -191,7 +213,7 @@ askt extract ./my-skill
 askt extract ./my-skill -o /tmp/askt-out
 askt extract --list-engines
 askt extract ./my-skill --extractor deterministic
-askt extract ./my-skill --llm          # needs ASKT_LLM_* env
+askt extract ./my-skill --llm          # needs doctor setup or ASKT_LLM_* env
 ```
 
 **What you get**
@@ -265,35 +287,58 @@ Override the directory with `-o` / `--output`.
 
 ## LLM configuration
 
-LLM is **opt-in**. Credentials in the environment never auto-enable LLM mode—you must pass `--llm` (or select the `llm` engine by name).
+LLM is **opt-in**: nothing calls a model unless you pass `--llm`.
 
-### Environment variables
-
-| Variable | Required for `--llm` | Purpose |
-|----------|----------------------|---------|
-| `ASKT_LLM_BASE_URL` | Yes | OpenAI-compatible API base (e.g. `https://api.openai.com/v1`) |
-| `ASKT_LLM_API_KEY` | Yes | API key |
-| `ASKT_LLM_MODEL` | Yes | Model id |
-| `ASKT_LLM_PRIVACY_ACK` | No | Set to `1` / `true` to suppress the privacy warning |
-
-Aliases also accepted: `OPENAI_API_KEY`, `OPENAI_BASE_URL` / `OPENAI_API_BASE`, `OPENAI_MODEL`.
+### Interactive setup (preferred)
 
 ```bash
+askt doctor                 # first time: Configure LLM now? [Y/n]
+askt doctor --setup         # change base URL / key / model later
+askt doctor --setup --no-verify
+```
+
+Wizard order: base URL → API key (hidden) → model → privacy note → optional verify.  
+On success, askt writes `~/.config/askt/llm.json` (permissions `0600`) and later shells can run `--llm` without re-exporting env vars.
+
+| Rule | Detail |
+|------|--------|
+| Empty API key | Allowed only for `localhost` / `127.0.0.1` / `::1` |
+| Verify | Offered by default; skip → `configured (unverified)`; `--llm` still works |
+| Reconfigure | Only with `--setup` (plain `askt doctor` stays status-only when already configured) |
+
+### CI / environment variables
+
+If **all three** of these are set, that **full env profile** overrides the saved file:
+
+| Variable | Purpose |
+|----------|---------|
+| `ASKT_LLM_BASE_URL` | OpenAI-compatible API base |
+| `ASKT_LLM_API_KEY` | API key (may be empty for local hosts) |
+| `ASKT_LLM_MODEL` | Model id |
+| `ASKT_LLM_PRIVACY_ACK` | Set to `1` to suppress the `--llm` privacy warning |
+| `ASKT_CONFIG_HOME` | Override directory for `llm.json` (tests / custom homes) |
+
+Aliases: `OPENAI_API_KEY`, `OPENAI_BASE_URL` / `OPENAI_API_BASE`, `OPENAI_MODEL`.
+
+```bash
+# Local happy path
+askt doctor
+askt extract ./my-skill --llm
+
+# CI
 export ASKT_LLM_BASE_URL="https://api.openai.com/v1"
 export ASKT_LLM_API_KEY="sk-..."
 export ASKT_LLM_MODEL="gpt-4o-mini"
-
-askt doctor
-askt extract ./my-skill --llm
+askt doctor --non-interactive
 ```
 
-NVIDIA Build–style (and other) OpenAI-compatible endpoints use the **same three settings**—no vendor-specific SDK.
+NVIDIA Build–style (and other) OpenAI-compatible endpoints use the same three settings—no vendor SDK.
 
 ### Privacy
 
-Each `--llm` run prints a **non-blocking** warning on stderr that skill-derived content may be sent to the configured endpoint. Suppress with `ASKT_LLM_PRIVACY_ACK=1`. Suppressing the warning does **not** enable LLM without `--llm`.
+Each `--llm` run prints a **non-blocking** warning on stderr that skill-derived content may be sent to the configured endpoint. Suppress with `ASKT_LLM_PRIVACY_ACK=1`. That opt-out does **not** enable LLM without `--llm`.
 
-If `--llm` is set but config is missing or the remote call fails, askt **fails closed** (non-zero exit, guidance on stderr)—it does not silently fall back to deterministic results for that run.
+If `--llm` is set but config is missing or the remote call fails, askt **fails closed** (non-zero exit)—no silent fallback to deterministic results for that run.
 
 ---
 
@@ -344,7 +389,10 @@ pytest
 
 Tests invoke the real `askt` entry point and copy fixtures **without** any existing `.askt/` dirs (so manual CLI runs against fixtures do not break the suite).
 
-Feature design docs (spec, plan, tasks, contracts): [`specs/002-intent-testgen-cli/`](specs/002-intent-testgen-cli/).
+Feature design docs:
+
+- Extract / generate: [`specs/002-intent-testgen-cli/`](specs/002-intent-testgen-cli/)
+- Interactive doctor / LLM setup: [`specs/003-interactive-llm-setup/`](specs/003-interactive-llm-setup/)
 
 ---
 
@@ -359,7 +407,9 @@ Changelog: [CHANGELOG.md](CHANGELOG.md).
 
 ## Roadmap
 
-Planned after extract/generate:
+Shipped: extract, generate, interactive doctor / LLM setup.
+
+Still planned:
 
 - Execute script-checkable candidates (`askt test` or equivalent)
 - Live-agent evaluation runners
