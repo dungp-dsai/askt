@@ -24,5 +24,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - GitHub Actions CI on CPython 3.10–3.13
 - Release pipeline: version tag → TestPyPI → verify → maintainer promote → PyPI → GitHub Release
 
-[Unreleased]: https://github.com/askt-dev/askt/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/askt-dev/askt/releases/tag/v0.1.0
+[Unreleased]: https://github.com/dungp-dsai/askt/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/dungp-dsai/askt/releases/tag/v0.1.0
