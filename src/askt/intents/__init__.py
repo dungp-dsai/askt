@@ -65,22 +65,30 @@ def experiment(
     *,
     replay=None,
     start=None,
-    stop="labels",
+    stop=None,
     reader=collect,
     splitter=segment,
-    classifier=classify,
+    classifier=None,
 ):
     """Replace any stage with a callable. Replay never reads source paths."""
     if (bundle is None) == (replay is None) or (start and replay is None):
         raise ValueError("Choose a bundle or a replay checkpoint")
     if start not in (None, "units", "labels"):
         raise ValueError("Unknown replay stage")
+    from .supervised import Supervised
+
     first = 0
     if replay is not None:
         if not isinstance(replay, dict):
             raise ValueError("Invalid intent report")
-        default = "labels" if "units" in replay else "units"
+        default = "labels" if "units" in replay and classifier is not None else "units"
         first = STAGES.index(start or default)
+    if stop is None:
+        stop = "labels" if classifier is not None else "units"
+    if stop == "labels" and classifier is None:
+        raise ValueError("Choose --training or --baseline to classify units")
+    if stop != "labels" and classifier is not None:
+        raise ValueError("Classification requires the labels stage")
     last = STAGES.index(stop)
     if first > last:
         raise ValueError("Cannot stop before replay starts")
@@ -104,6 +112,8 @@ def experiment(
         }
         if method is (collect, segment, classify)[i]:
             info["packages"] = {name: version(name) for name in PACKAGES[stage]}
+        if isinstance(method, Supervised):
+            info.update(method.metadata)
         out["methods"][stage] = info
         if stage == "text":
             out["text"], out["notes"] = reader(Path(bundle))
@@ -132,8 +142,19 @@ def run_cli(ns):
             report = json.loads(Path(ns.replay).read_text(encoding="utf8"))
             if not isinstance(report, dict):
                 raise ValueError("Expected a JSON object")
+        classifier = classify if ns.baseline else None
+        if ns.training:
+            from .supervised import Supervised
+
+            classifier = Supervised(
+                json.loads(Path(ns.training).read_text(encoding="utf8"))
+            )
         out = experiment(
-            ns.bundle, replay=report, start=ns.from_stage, stop=ns.stop_after
+            ns.bundle,
+            classifier=classifier,
+            replay=report,
+            start=ns.from_stage,
+            stop=ns.stop_after,
         )
         print(json.dumps(out, indent=2, sort_keys=True))
         return 0

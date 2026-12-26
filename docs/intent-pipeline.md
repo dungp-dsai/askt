@@ -13,14 +13,14 @@ python -m pip check
 pytest tests/test_intent_pipeline.py tests/test_intent_replay.py
 askt intents tests/fixtures/skills/text-summarizer --stop-after text > text.json
 askt intents --replay text.json --stop-after units > units.json
-askt intents --replay units.json > report.json
-askt intents --replay report.json --from-stage units > rerun.json
+askt intents --replay units.json --training experiments/demo.json > report.json
+askt intents --replay report.json --from-stage units --training experiments/demo.json > rerun.json
 cmp report.json rerun.json
 ```
 
-For a single pass run `askt intents path/to/skill > report.json`. Keep reports **outside** the bundle. They contain raw text, possibly confidential strings. Review them before sharing. Scan only a directory you intend to inspect. Use a stable local copy. This scanner is not a sandbox for hostile inputs.
+Without a classifier, `askt intents path/to/skill` stops at units for annotation. For labels supply `--training reviewed.json` or explicitly opt into the old rules with `--baseline`. The example above uses synthetic data for demonstration only. Keep reports **outside** the bundle. They contain raw text, possibly confidential strings. Review them before sharing. Scan only a directory you intend to inspect. Use a stable local copy. This scanner is not a sandbox for hostile inputs.
 
-Schema 1 retains each completed array. Follow `labels[i].unit` into `units`, then `units[j].span` into `text` (zero-based). Source lines start at one. Every label has a boolean and rule name. Duplicate mentions remain visible. Inspect `notes` before interpreting an empty result. Replay uses the saved arrays, never reopens the named sources, and discards downstream results. By default it resumes at units for a text checkpoint and labels for a units or full checkpoint. Save the Git revision, Python version and environment lock alongside reports. The methods field records callable identities, method versions and primary dependency versions. Replay uses currently installed methods and does not install archived versions.
+Schema 1 retains each completed array. Follow `labels[i].unit` into `units`, then `units[j].span` into `text` (zero-based). Source lines start at one. Every label has a boolean and rule name. Duplicate mentions remain visible. Inspect `notes` before interpreting an empty result. Replay uses the saved arrays, never reopens the named sources, and discards downstream results. With a classifier it resumes at units for a text checkpoint and labels for a units or full checkpoint. Save the Git revision, Python version and environment lock alongside reports. The methods field records callable identities, method versions and primary dependency versions. Replay uses currently installed methods and does not install archived versions.
 
 ## Three independently replaceable stages
 
@@ -40,9 +40,15 @@ Moonen, *Generating Robust Parsers Using Island Grammars* (WCRE 2001), motivates
 
 ### 3. Classify each unit
 
-[Classifier](../src/askt/intents/labels.py) applies ordered English rules using the proposition and structural kind. Structural headings and fenced blocks receive No. Questions receive No. Prohibitions, normative expressions, capability statements and imperatives can receive Yes. Unrecognized statements default to No. “Retry the upload.” and “Upload failed.” therefore get different labels even in the same script. Negative labels can include missed requirements. Quoted examples, instructions addressed to humans and ambiguous one-word commands can cause false positives.
+**Target.** Annotate Yes if the text assigns a goal, duty, constraint or capability to the skill. A description of current state alone is No. For example “Retry the upload” and “Upload failed” differ even if both occur in printed messages. This operational definition is ASKT’s adaptation of [goal-oriented requirements engineering](https://doi.org/10.1109/ISRE.2001.948567). Have two annotators independently label representative skill families and adjudicate disagreement before training. Exclude unresolved items from the fit and report their count. Never label from implementation behavior.
 
-[Goal-oriented requirements engineering](https://doi.org/10.1109/ISRE.2001.948567) motivates responsibility as the target. Cleland-Huang et al., *Automated Classification of Non-Functional Requirements* (Requirements Engineering, 2007), provides related work on requirements classification with different labels. [GoLLIE](https://arxiv.org/abs/2310.03668) motivates a future comparison using annotation guidelines. This baseline uses a statistical parser with fixed decision rules. It has no trained skill-intent classifier.
+**Published method.** Joachims, [Text Categorization with Support Vector Machines](https://doi.org/10.1007/BFb0026683) (1998), motivates learning a linear decision boundary over sparse text features. Kurtanović and Maalej, [Automatically Classifying Functional and Non-functional Requirements Using Supervised Machine Learning](https://doi.org/10.1109/RE.2017.82) (RE 2017), applied supervised classification to requirements categories. That task assumes requirements have already been identified. Neither paper establishes skill-intent detection accuracy. See also the [scikit-learn reference example](https://github.com/scikit-learn/scikit-learn/blob/d7914e80432c3d0ae44911ab67b4aeb0e3c2d391/examples/text/plot_document_classification_20newsgroups.py).
+
+**ASKT adaptation.** [Supervised](../src/askt/intents/supervised.py) fits a TF-IDF vocabulary of lowercased words, spaCy part-of-speech tags and adjacent pairs of each. A class-balanced linear SVM learns the weights. A positive decision margin gives Yes. This is a binary decision, not a confidence estimate. Neither the command vocabulary nor handcrafted labels enter this classifier. The splitter still uses its own fallback lexicon. Only the proposition is modeled, so identical wording in different contexts cannot be distinguished.
+
+Supply a JSON array with unique English units and both classes. For example, `[{"text":"Retry the upload.","intent":true},{"text":"Upload failed.","intent":false}]` demonstrates the format. Keep annotations separate from evaluation skills. Each run refits on sorted examples and records the normalized training digest and library versions. Save the exact annotations for replay. No pretrained skill model ships.
+
+**Controlled demonstration.** Run `python experiments/compare.py` from the checkout. It holds out each of six synthetic domains in turn, fits on the other five and pools predictions over 48 units. With scikit-learn 1.10.0 and en_core_web_sm 3.8.0 the SVM had 23 true positives, eight false positives and one miss (F1 0.836). The [handcrafted baseline](../src/askt/intents/labels.py) had 22 true positives, zero false positives and two misses (F1 0.957). These author-created examples share wording patterns and favor explicit commands. They test the comparison procedure only. No result justifies adopting either classifier as ground truth.
 
 ## Change one technique at a time
 

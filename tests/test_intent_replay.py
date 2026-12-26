@@ -40,6 +40,7 @@ def test_replay_requires_prerequisites():
         experiment(
             replay={"schema": 1, "notes": [], "methods": {"text": {}}, "text": []},
             start="labels",
+            classifier=lambda text,kind:(False,"constant"),
         )
     with pytest.raises(ValueError, match="bundle or a replay"):
         experiment(".", start="units")

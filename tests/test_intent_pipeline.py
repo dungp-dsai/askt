@@ -42,7 +42,7 @@ def skill(tmp_path):
 
 
 def test_bundle(skill):
-    result = experiment(skill)
+    result = experiment(skill, classifier=classify)
     assert not result["notes"]
     spans = result["text"]
     assert {s["file"] for s in spans} == {
@@ -76,8 +76,8 @@ def test_bundle(skill):
     for text in ["Request failed.", "ledger", "Export", "Invalid account"]:
         assert not labels[text]
     assert next(s for s in spans if s["text"].startswith("If records"))["line"] == 7
-    assert experiment(replay=result, start="units") == result
-    assert experiment(replay=result) == result
+    assert experiment(classifier=classify, replay=result, start="units") == result
+    assert experiment(classifier=classify, replay=result) == result
 
 
 @pytest.mark.parametrize(
@@ -168,12 +168,35 @@ def test_cli_replay(skill, tmp_path):
     assert first.returncode == 0, first.stderr
     path.write_text(first.stdout)
     skill.rename(tmp_path / "moved")
-    replay = run("--replay", path)
+    replay = run("--replay", path, "--baseline")
     assert replay.returncode == 0, replay.stderr
     assert json.loads(replay.stdout)["labels"]
     path.write_text(replay.stdout)
-    assert run("--replay", path).stdout == replay.stdout
+    assert run("--replay", path, "--baseline").stdout == replay.stdout
     for invalid in ["null", "{", first.stdout.replace('"schema": 1', '"schema": 2')]:
         path.write_text(invalid)
-        error = run("--replay", path)
+        error = run("--replay", path, "--baseline")
         assert error.returncode == 2 and "Traceback" not in error.stderr
+
+
+def test_supervised(skill):
+    from askt.intents.supervised import Supervised
+
+    rows = [
+        {"text": "Export drawings.", "intent": True},
+        {"text": "Drawing unavailable.", "intent": False},
+    ]
+    units = experiment(skill)
+    assert "labels" not in units
+    model = Supervised(rows)
+    assert model("Export drawings.", "string")[0]
+    assert not model("Drawing unavailable.", "string")[0]
+    a = experiment(replay=units, classifier=model)
+    assert a == experiment(replay=units, classifier=Supervised(rows[::-1]))
+    assert a["methods"]["labels"]["examples"] == 2
+    assert all(label["rule"] == "linear-svm" for label in a["labels"])
+    with pytest.raises(ValueError, match="training"):
+        experiment(skill, stop="labels")
+    for invalid in [rows[:1], rows * 2, [{"text": "x", "intent": "no"}], {}]:
+        with pytest.raises(ValueError):
+            Supervised(invalid)

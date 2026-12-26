@@ -58,8 +58,11 @@ def build_parser() -> argparse.ArgumentParser:
     source = intents.add_mutually_exclusive_group(required=True)
     source.add_argument("bundle", nargs="?")
     source.add_argument("--replay", metavar="REPORT")
-    intents.add_argument("--stop-after", choices=["text", "units", "labels"], default="labels")
+    intents.add_argument("--stop-after", choices=["text", "units", "labels"], default=None)
     intents.add_argument("--from-stage", choices=["units", "labels"])
+    method = intents.add_mutually_exclusive_group()
+    method.add_argument("--training", metavar="JSON", help="Fit a linear SVM on labeled units")
+    method.add_argument("--baseline", action="store_true", help="Compare with legacy handcrafted labels")
 
     doctor = sub.add_parser(
         "doctor",
