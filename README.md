@@ -394,6 +394,7 @@ Feature design docs:
 - Extract / generate: [`specs/002-intent-testgen-cli/`](specs/002-intent-testgen-cli/)
 - Interactive doctor / LLM setup: [`specs/003-interactive-llm-setup/`](specs/003-interactive-llm-setup/)
 - [Automatic intent extraction plan](docs/automatic-intent-extraction.md)
+- [Run and replay the experimental three-stage intent pipeline](docs/intent-pipeline.md)
 
 ---
 

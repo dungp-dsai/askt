@@ -33,6 +33,11 @@ Homepage = "https://github.com/dungp-dsai/askt"
 Issues = "https://github.com/dungp-dsai/askt/issues"
 
 [project.optional-dependencies]
+intents = [
+  "tree-sitter>=0.25,<0.26", "tree-sitter-python>=0.25,<0.26",
+  "tree-sitter-javascript>=0.25,<0.26", "tree-sitter-typescript>=0.23.2,<0.24",
+  "markdown-it-py>=3,<5", "PyYAML>=6,<7", "spacy>=3.8.7,<3.9",
+]
 dev = ["pytest>=8.0"]
 
 [dependency-groups]
