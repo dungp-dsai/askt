@@ -6,7 +6,6 @@ import shutil
 from pathlib import Path
 
 import pytest
-
 from support import FIXTURES
 
 _LLM_ENV_KEYS = (
@@ -60,3 +59,49 @@ def clean_askt(tmp_path: Path, youtube_skill: Path) -> Path:
 @pytest.fixture
 def clean_summarizer(tmp_path: Path, summarizer_skill: Path) -> Path:
     return _copy_skill(summarizer_skill, tmp_path / summarizer_skill.name)
+
+
+@pytest.fixture(scope="session")
+def nli_fixture(tmp_path_factory):
+    """Tiny offline graph for CLI plumbing. Score the hypothesis token, not real accuracy."""
+    import json
+
+    import onnx
+    from onnx import TensorProto as T
+    from onnx import helper
+    from tokenizers import Tokenizer, models, pre_tokenizers
+
+    path = tmp_path_factory.mktemp("nli")
+    model = Tokenizer(
+        models.WordLevel({"[UNK]": 0, "instruction": 1, "label": 2}, unk_token="[UNK]")
+    )
+    model.pre_tokenizer = pre_tokenizers.Whitespace()
+    model.save(str(path / "tokenizer.json"))
+    (path / "config.json").write_text(
+        json.dumps({"id2label": {"0": "contradiction", "1": "entailment"}})
+    )
+    graph = helper.make_graph(
+        [
+            helper.make_node("Gather", ["input_ids", "index"], ["word"], axis=1),
+            helper.make_node("Gather", ["scores", "word"], ["logits"], axis=0),
+        ],
+        "test-pair",
+        [helper.make_tensor_value_info("input_ids", T.INT64, [1, None])],
+        [helper.make_tensor_value_info("logits", T.FLOAT, [1, 2])],
+        [
+            helper.make_tensor("index", T.INT64, [], [-2]),
+            helper.make_tensor("scores", T.FLOAT, [3, 2], [0, 0, 0, 1, 1, 0]),
+        ],
+    )
+    onnx.save(
+        helper.make_model(
+            graph, ir_version=9, opset_imports=[helper.make_opsetid("", 17)]
+        ),
+        path / "model.onnx",
+    )
+    return path
+
+
+@pytest.fixture(autouse=True)
+def offline_model(nli_fixture, monkeypatch):
+    monkeypatch.setenv("ASKT_NLI_MODEL", str(nli_fixture))

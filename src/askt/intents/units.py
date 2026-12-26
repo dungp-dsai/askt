@@ -36,56 +36,118 @@ def split_guard(text):
     return "", text, ""
 
 
+# Boundaries are candidates only. Verify that they introduce new predicates.
+_BOUNDARY = re.compile(r",\s+(?:(?:and|or)\s+)?|\s+(?:and|or)\s+", re.IGNORECASE)
+
+
+@lru_cache(maxsize=1)
+def verb_lemmas():
+    """Check lexical plausibility before forcing a fragment into a verb slot."""
+    lookup = parser().get_pipe("lemmatizer").lookups
+    return frozenset(lookup.get_table("lemma_index", {}).get("verb", ()))
+
+
+def _predicate(phrase, *, initial=False):
+    """Return the predicate offset and whether it takes an explicit object."""
+    doc = parser()(phrase)
+    if not doc:
+        return None
+    # Prefer the innermost infinitive over its governing verb (shared context).
+    verbs = [
+        t
+        for t in doc
+        if t.pos_ == "VERB" and t.dep_ in {"ROOT", "xcomp", "advcl", "ccomp", "relcl"}
+    ]
+    if initial and verbs:
+        infinitives = [v for v in verbs if v.i and doc[v.i - 1].tag_ == "TO"]
+        verb = infinitives[-1] if infinitives else verbs[0]
+        if verb.i and doc[0].lower_ in COMMANDS and not infinitives:
+            verb = doc[0]
+    elif doc[0].pos_ == "VERB":
+        verb = doc[0]
+    elif doc[0].lower_ in COMMANDS:
+        verb = doc[0]
+    else:
+        # A constrained reparse recovers nominal readings of short commands.
+        # Require grammatical evidence before accepting an unfamiliar verb.
+        if not initial and doc[0].lower_ not in verb_lemmas():
+            return None
+        if (
+            not doc[0].is_alpha
+            or doc[0].is_upper
+            or len(doc) < 2
+            or doc[0].tag_ in {"DT", "PRP", "IN", "CC", "NNS"}
+        ):
+            return None
+        trial = parser()("You must " + phrase[:1].lower() + phrase[1:])
+        if trial[2].tag_ != "VB" or not any(t.dep_ == "dobj" for t in trial):
+            return None
+        verb = doc[0]
+    return verb.idx, any(t.dep_ == "dobj" for t in doc[verb.i + 1 :])
+
+
 def propositions(sentence):
+    if not re.search(r"\b(?:and|or)\b", sentence, re.I) or re.search(
+        r"\b(?:nor|never|not|except|without|only|either|neither)\b|n't\b",
+        sentence,
+        re.I,
+    ):
+        yield sentence
+        return
     lead, body, tail = split_guard(sentence)
-    if not re.search(r"\s+and\s+", body, re.IGNORECASE) or re.search(
-        r"\b(or|nor|never|not|except|without|only)\b|n't\b", body, re.IGNORECASE
-    ):
+    # A subordinate purpose can itself contain coordinated predicates.
+    if tail and re.search(r"\bto\s+\w+.*\b(?:and|or)\b", tail, re.I):
+        body += tail
+        tail = ""
+    if any(c in body for c in '`"()[]'):
         yield sentence
         return
-    # Short coordinated commands can have nominal parses.
-    halves = re.split(r"\s+and\s+", body, flags=re.IGNORECASE)
-    if len(halves) == 2 and all(
-        h.strip() and h.split()[0].lower() in COMMANDS for h in halves
-    ):
-        if len(halves[0].split()) > 1 or halves[0].lower() in {"retry", "exit"}:
-            for half in halves:
-                yield lead + half + tail
-            return
-    doc = parser()(body)
-    root = next((t for t in doc if t.dep_ == "ROOT"), None)
-    # Imperative fragments often receive nominal parses. A synthetic subject
-    # provides syntactic context only and never appears in output.
-    prefix = ""
-    if root is None or root.pos_ != "VERB":
-        prefix = "You must "
-        doc = parser()(prefix + body[:1].lower() + body[1:])
-        root = next((t for t in doc if t.dep_ == "ROOT"), None)
-    if root is None or root.pos_ != "VERB":
+    boundaries = list(_BOUNDARY.finditer(body))
+    if not boundaries or len(boundaries) > 32:
         yield sentence
         return
-    shared = body[: max(0, root.idx - len(prefix))]
-    chunks = []
-    start = root.idx
-    for token in doc:
-        if token.dep_ != "cc" or token.lower_ != "and" or token.i + 1 >= len(doc):
+    pieces = _BOUNDARY.split(body)
+    if not all(p.strip() for p in pieces):
+        yield sentence
+        return
+    first = _predicate(pieces[0], initial=True)
+    if first is None:
+        yield sentence
+        return
+    offset, _ = first
+    prefix = lead + body[:offset]
+    pieces[0] = pieces[0][offset:]
+    clauses = [pieces[0]]
+    for boundary, piece in zip(boundaries, pieces[1:]):
+        predicate = _predicate(piece)
+        if predicate is None:
+            # A noun enumeration can end with an ambiguous noun/verb pair.
+            # Do not force the final item into a predicate after a noun sibling.
+            if len(boundaries) > 1 and boundary.group().startswith(","):
+                yield sentence
+                return
+            clauses[-1] += boundary.group() + piece
             continue
-        verb = doc[token.i + 1]
-        if verb.pos_ != "VERB" or verb.dep_ != "conj" or verb not in root.conjuncts:
-            continue
-        chunk = body[start - len(prefix) : token.idx - len(prefix)].strip(" ,")
-        if " " not in chunk:
-            # An apparent shared object may instead belong only to the last verb.
-            yield sentence
-            return
-        chunks.append(chunk)
-        start = verb.idx
-    if not chunks:
+        # Carry a shared direct object over bare coordinated verbs. Do not
+        # promote alternative verbs with one object into two obligations.
+        if len(clauses[-1].split()) == 1 and clauses[-1].lower() not in {
+            "retry",
+            "exit",
+        }:
+            if "or" in boundary.group().lower() or not predicate[1]:
+                clauses[-1] += boundary.group() + piece
+                continue
+            obj = piece.partition(" ")[2].rstrip(".!?")
+            if not obj:
+                yield sentence
+                return
+            clauses[-1] += " " + obj
+        clauses.append(piece)
+    if len(clauses) == 1:
         yield sentence
         return
-    chunks.append(body[start - len(prefix) :])
-    for chunk in chunks:
-        yield lead + shared + chunk + tail
+    for clause in clauses:
+        yield prefix + clause + tail
 
 
 def segment(span):
@@ -99,3 +161,6 @@ def segment(span):
         return
     for sentence in parser()(value).sents:
         yield from propositions(sentence.text.strip())
+
+
+segment.version = 2

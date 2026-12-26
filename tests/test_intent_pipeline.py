@@ -102,7 +102,7 @@ def test_bundle(skill):
         ("Fetch reports. Send receipts.", ["Fetch reports.", "Send receipts."]),
         (
             "Download and summarize the transcript.",
-            ["Download and summarize the transcript."],
+            ["Download the transcript", "summarize the transcript."],
         ),
     ],
 )
@@ -157,10 +157,9 @@ def test_boundaries(skill, tmp_path):
 
 
 def test_integrated_extract(skill, tmp_path):
-    from importlib.resources import files
 
     from askt.cli import main
-    from askt.intents.supervised import Supervised
+    from askt.intents.zero_shot import NLI
 
     def load(name):
         return json.loads((skill / ".askt" / f"{name}.json").read_text())
@@ -184,9 +183,7 @@ def test_integrated_extract(skill, tmp_path):
     assert full["behaviors"] == load("behaviors")["behaviors"]
     assert any(i["source"]["file"].endswith(".ts") for i in full["intents"])
     checkpoint = full["intent_pipeline"]
-    model = Supervised(
-        json.loads(files("askt.intents").joinpath("starter.json").read_text())
-    )
+    model = NLI()
     skill.rename(tmp_path / "moved")
     replay = experiment(replay=checkpoint, classifier=model)
     assert [x["intent"] for x in replay["labels"]] == [
@@ -196,52 +193,17 @@ def test_integrated_extract(skill, tmp_path):
         experiment(replay={**checkpoint, "schema": 2}, classifier=model)
 
 
-def test_supervised(skill):
-    from askt.intents.supervised import Supervised
-
-    rows = [
-        {"text": "Export drawings.", "intent": True},
-        {"text": "Drawing unavailable.", "intent": False},
-    ]
-    units = experiment(skill)
-    assert "labels" not in units
-    model = Supervised(rows)
-    assert model("Export drawings.", "string")[0]
-    assert not model("Drawing unavailable.", "string")[0]
-    a = experiment(replay=units, classifier=model)
-    assert a == experiment(replay=units, classifier=Supervised(rows[::-1]))
-    assert a["methods"]["labels"]["examples"] == 2
-    assert all(label["rule"] == "linear-svm" for label in a["labels"])
-    with pytest.raises(ValueError, match="training"):
-        experiment(skill, stop="labels")
-    for invalid in [rows[:1], rows * 2, [{"text": "x", "intent": "no"}], {}]:
-        with pytest.raises(ValueError):
-            Supervised(invalid)
-
-
-def test_training_and_output_are_not_evidence(skill):
+def test_output_is_not_evidence(skill):
     from askt.extract.api import run_extract
 
-    training = skill / "labels.json"
-    training.write_text(
-        json.dumps(
-            [
-                {"text": "Notify the user.", "intent": True},
-                {"text": "Request failed.", "intent": False},
-            ]
-        )
-    )
     output = skill / "results"
-    full, path = run_extract(skill, training=training, output=output)
-    assert full["intent_pipeline"]["methods"]["labels"]["source"] == "custom"
-    assert all(
-        span["file"] != "labels.json" for span in full["intent_pipeline"]["text"]
-    )
+    full, path = run_extract(skill, output=output)
+    assert full["intent_pipeline"]["methods"]["labels"]["provider"] == "nli"
     before = path.read_bytes()
-    run_extract(skill, scope="intents", training=training, output=output)
+    run_extract(skill, scope="intents", output=output)
     run_extract(skill, scope="behaviors", output=output)
     assert path.read_bytes() == before
-    assert run_extract(skill, training=training, output=output)[0] == full
+    assert run_extract(skill, output=output)[0] == full
 
 
 def test_behaviors_without_parser(skill, monkeypatch):
@@ -249,6 +211,118 @@ def test_behaviors_without_parser(skill, monkeypatch):
     from askt.extract.api import run_extract
 
     monkeypatch.setattr(
-        deterministic, "Supervised", lambda *_: pytest.fail("unexpected model load")
+        deterministic, "NLI", lambda *_: pytest.fail("unexpected model load")
     )
     assert "intents" not in run_extract(skill, scope="behaviors")[0]
+
+
+def test_usage_list_keeps_shared_condition():
+    def split(text):
+        return list(segment({"text": text, "kind": "inline"}))
+
+    prefix = "Use when you need to "
+    assert split(prefix + "create a chart, filter records, or export data.") == [
+        prefix + "create a chart",
+        prefix + "filter records",
+        prefix + "export data.",
+    ]
+    text = prefix + "return JSON or CSV."
+    assert split(text) == [text]
+
+
+def test_hub_download_and_labels(nli_fixture, monkeypatch):
+    import huggingface_hub
+    from huggingface_hub.errors import EntryNotFoundError
+
+    from askt.intents.zero_shot import NLI, entailment_index
+
+    calls = []
+
+    def download(repo_id, filename, revision):
+        calls.append((repo_id, filename, revision))
+        if not (nli_fixture / filename).exists():
+            raise EntryNotFoundError("Missing")
+        return str(nli_fixture / filename)
+
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", download)
+    classifier = NLI("example/model")
+    assert classifier("Organize the folders", "inline")[0]
+    assert calls[0] == ("example/model", "config.json", None)
+    assert calls[-1] == ("example/model", "tokenizer.json", nli_fixture.name)
+    assert entailment_index({"id2label": {"0": "ENTAILMENT", "1": "neutral"}}) == 0
+    with pytest.raises(ValueError, match="entailment"):
+        entailment_index({"id2label": {"0": "LABEL_0"}})
+
+
+def test_chat_override_and_invalid_reply(tmp_path, monkeypatch):
+    from askt.cli import main
+    from askt.extract import registry
+    from askt.extract.llm_enrich import extract
+    from askt.intents import zero_shot
+
+    monkeypatch.setattr(registry.get("llm"), "extract", extract)
+    monkeypatch.setenv("ASKT_LLM_BASE_URL", "http://localhost:11434/v1")
+    monkeypatch.delenv("ASKT_LLM_MODEL", raising=False)
+    (tmp_path / "SKILL.md").write_text("Create charts. Data unavailable.")
+
+    def chat(config, messages):
+        assert config.model == "local-example"
+        return (
+            "true"
+            if json.loads(messages[1]["content"])["text"] == "Create charts."
+            else "false"
+        )
+
+    monkeypatch.setattr(zero_shot, "chat_completion", chat)
+    args = ["extract", str(tmp_path), "--llm", "--model", "local-example"]
+    assert main(args) == 0
+    report = tmp_path / ".askt" / "extract.json"
+    saved = report.read_text()
+    assert [i["statement"] for i in json.loads(saved)["intents"]] == ["Create charts."]
+    monkeypatch.setattr(zero_shot, "chat_completion", lambda *_: "unclear")
+    assert main(args) == 1
+    assert report.read_text() == saved
+    assert main(["extract", str(tmp_path), "--training", "data.json"]) == 2
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "Users can create invoices, send reminders, or export data.",
+            [
+                "Users can create invoices",
+                "Users can send reminders",
+                "Users can export data.",
+            ],
+        ),
+        (
+            "If offline, save and encrypt the report.",
+            ["If offline, save the report", "If offline, encrypt the report."],
+        ),
+        (
+            "The tool reads files and writes reports.",
+            ["The tool reads files", "The tool writes reports."],
+        ),
+        ("Save images and audio files.", ["Save images and audio files."]),
+        (
+            "Use this tool to parse XML, convert images, and generate captions.",
+            [
+                "Use this tool to parse XML",
+                "Use this tool to convert images",
+                "Use this tool to generate captions.",
+            ],
+        ),
+        (
+            "The agent must fetch and validate the data.",
+            ["The agent must fetch the data", "The agent must validate the data."],
+        ),
+    ],
+)
+def test_coordination(text, expected):
+    assert list(segment({"text": text, "kind": "inline"})) == expected
+
+
+def test_noun_enumeration_is_one_proposition():
+    text = "Provide tools for scheduling, inventory, and order processing."
+    assert list(segment({"text": text, "kind": "inline"})) == [text]

@@ -170,7 +170,14 @@ def missing_fields() -> list[str]:
     return [ENV_BASE_URL, ENV_API_KEY, ENV_MODEL]
 
 
-def require_llm_config() -> LLMConfig:
+def require_llm_config(model: str | None = None) -> LLMConfig:
+    if model and _env_raw(ENV_BASE_URL):
+        url = normalize_base_url(_env_raw(ENV_BASE_URL) or "")
+        key = _env_raw(ENV_API_KEY) or ""
+        validate_profile(url, key, model)
+        return LLMConfig(
+            base_url=url, api_key=key, model=model, privacy_ack=privacy_ack_from_env()
+        )
     cfg = load_llm_config()
     if cfg is None:
         missing = ", ".join(missing_fields())
@@ -179,6 +186,10 @@ def require_llm_config() -> LLMConfig:
             "setup, or set OpenAI-compatible env vars: "
             f"{ENV_BASE_URL}, {ENV_API_KEY}, {ENV_MODEL}. Missing: {missing}"
         )
+    if model:
+        from dataclasses import replace
+
+        return replace(cfg, model=model)
     return cfg
 
 

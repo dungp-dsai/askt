@@ -27,7 +27,7 @@ def run_extract(
     skill_path: str | Path,
     *,
     scope: str = "full",
-    training: Path | None = None,
+    model: str | None = None,
     engine_name: str | None = None,
     output: Path | None = None,
     llm_config: object | None = None,
@@ -41,8 +41,8 @@ def run_extract(
         )
     if scope not in {"full", "intents", "behaviors"}:
         raise ValueError("Invalid extraction scope")
-    if scope == "behaviors" and (training or engine.requires_llm):
-        raise ValueError("Behavior analysis cannot use training or LLM enrichment")
+    if scope == "behaviors" and (model or engine.requires_llm):
+        raise ValueError("Behavior analysis cannot use a model or LLM enrichment")
     options = {}
     if output and scope != "behaviors":
         options["exclude"] = {
@@ -56,8 +56,8 @@ def run_extract(
         }
     if scope != "full":
         options["scope"] = scope
-    if training:
-        options["training"] = training
+    if model and not engine.requires_llm:
+        options["model"] = model
     payload = engine.extract(skill, llm_config=llm_config, **options)
     payload.setdefault("schema_version", SCHEMA_VERSION)
     payload.setdefault(

@@ -1,10 +1,10 @@
 # Identifying declared intents across a skill bundle
 
-The intent stage of `askt extract` is an experimental English baseline. It asks whether each textual unit expresses an intended responsibility of the skill or agent. A positive label is a candidate for review. It says nothing about implementation or test results. The command never uses behavior extraction, execution traces, test coverage or an LLM. Optional LLM enrichment runs afterward. Checkability tagging and behavior matching are separate downstream operations.
+The intent stage of `askt extract` is an experimental English baseline. It asks whether each textual unit expresses an intended responsibility of the skill or agent. A positive label is a candidate for review. It says nothing about implementation or test results. The classifier sees textual units independently of execution, coverage or behavior detection. Checkability tagging and behavior matching are separate downstream operations.
 
 ## Reproduce a run
 
-From a checkout with Python 3.10–3.13, use an isolated environment. The small English model is distributed separately by spaCy. Install dependencies once. All stages then run offline.
+From a checkout with Python 3.10–3.13, use an isolated environment. The small English model is distributed separately by spaCy. Install dependencies once. Local inference works offline after caching the classifier files.
 
 ```sh
 python -m pip install -e ".[dev]"
@@ -14,19 +14,23 @@ pytest tests/test_intent_pipeline.py tests/test_intent_replay.py
 askt extract tests/fixtures/skills/text-summarizer --intents-only -o /tmp/askt-example
 ```
 
-The default classifier fits the [synthetic starter data](../src/askt/intents/starter.json) on each run. Replace it with `askt extract ./skill --training reviewed.json`. The bundled annotations illustrate the interface and have no validated accuracy. The older handcrafted classifier remains available to Python experiments only. Keep training data outside the skill. The current training file is excluded from that scan.
+### Select a pretrained model
+
+- Default local inference uses `Xenova/bart-large-mnli`. Override with `ASKT_NLI_MODEL` or `--model owner/repository` (highest priority). The first download can be several hundred MB. The Hugging Face client caches files under its normal cache, configurable with `HF_HOME`. Use `HF_HUB_OFFLINE=1` for cached files or pass a local directory. Only use trusted model sources.
+- Supply a sequence classification checkpoint with an explicit entailment label in config.json. The CPU runtime accepts tokenizer.json and a single ONNX graph in onnx/model_quantized.onnx, onnx/model.onnx or model.onnx. For standard PyTorch safetensors repositories without ONNX, install `pip install 'askt[transformers]'`. No remote repository code or pickle weights are enabled. Arbitrary generative checkpoints do not implement NLI.
+- For chat models use `askt extract ./skill --llm --model MODEL` with an OpenAI-compatible Chat Completions base URL and credentials configured via doctor or environment. For example `ASKT_LLM_BASE_URL=http://localhost:11434/v1 askt extract ./skill --llm --model llama3.2` uses an already running local provider. The server manages its weights. Each unit is sent separately, including potentially sensitive script text. No silent fallback on invalid responses.
+- Passing a model to generate requests fresh extraction. Without an override, use `--refresh` after changing the environment or local model. Behavior-only extraction skips both classifiers.
 
 Full and intents-only artifacts include a replayable `intent_pipeline` containing source text. Review for secrets before sharing. For a full extraction, use `extract.json` in the following example.
 
 ```python
 import json
-from importlib.resources import files
 from pathlib import Path
 from askt.intents import experiment
-from askt.intents.supervised import Supervised
+from askt.intents.zero_shot import NLI
 
 checkpoint = json.loads(Path("/tmp/askt-example/intents.json").read_text())["intent_pipeline"]
-model = Supervised(json.loads(files("askt.intents").joinpath("starter.json").read_text()))
+model = NLI(checkpoint["methods"]["labels"]["model"])
 replayed = experiment(replay=checkpoint, classifier=model)
 assert [x["intent"] for x in replayed["labels"]] == [x["intent"] for x in checkpoint["labels"]]
 ```
@@ -47,19 +51,15 @@ Moonen, *Generating Robust Parsers Using Island Grammars* (WCRE 2001), motivates
 
 [Splitter](../src/askt/intents/units.py) uses spaCy sentence boundaries and English dependency parses. It separates coordinated verbal predicates, carrying a shared subject, modal or simple conditional guard. A short command lexicon handles common nominal misparses. For example, “If records exist, fetch records and return JSON.” gives “If records exist, fetch records” and “If records exist, return JSON.” The parent span preserves the original wording.
 
-[ClausIE](https://doi.org/10.1145/2488388.2488420) motivates clause extraction. [MinIE](https://aclanthology.org/D17-1278/) motivates preserving polarity and modality. [EARS](https://doi.org/10.1109/RE.2009.9) motivates attaching triggers to responses. These are adaptations. ASKT conservatively retains alternatives, negated coordination and ambiguous shared objects together. It does not implement full Open IE or coreference resolution. Guard attachment and noun/verb ambiguity can cause incorrect splits.
+[ClausIE](https://doi.org/10.1145/2488388.2488420) motivates clause extraction. [MinIE](https://aclanthology.org/D17-1278/) motivates preserving polarity and modality. [EARS](https://doi.org/10.1109/RE.2009.9) motivates attaching triggers to responses. These are adaptations. The splitter tests coordinated verb phrases and propagates shared subjects, modals, infinitive context and direct objects. It retains noun alternatives and negated coordination together. An alternative action is a possible use case, not necessarily an independent obligation. Inspect the original context for disjunctions and unresolved pronouns. It does not implement full Open IE or coreference resolution. Guard attachment and noun/verb ambiguity can cause incorrect splits.
 
 ### 3. Classify each unit
 
 **Target.** Annotate Yes if the text assigns a goal, duty, constraint or capability to the skill. A description of current state alone is No. For example “Retry the upload” and “Upload failed” differ even if both occur in printed messages. This operational definition is ASKT’s adaptation of [goal-oriented requirements engineering](https://doi.org/10.1109/ISRE.2001.948567). Have two annotators independently label representative skill families and adjudicate disagreement before training. Exclude unresolved items from the fit and report their count. Never label from implementation behavior.
 
-**Published method.** Joachims, [Text Categorization with Support Vector Machines](https://doi.org/10.1007/BFb0026683) (1998), motivates learning a linear decision boundary over sparse text features. Kurtanović and Maalej, [Automatically Classifying Functional and Non-functional Requirements Using Supervised Machine Learning](https://doi.org/10.1109/RE.2017.82) (RE 2017), applied supervised classification to requirements categories. That task assumes requirements have already been identified. Neither paper establishes skill-intent detection accuracy. See also the [scikit-learn reference example](https://github.com/scikit-learn/scikit-learn/blob/d7914e80432c3d0ae44911ab67b4aeb0e3c2d391/examples/text/plot_document_classification_20newsgroups.py).
+**Published method.** [Yin, Hay and Roth, EMNLP 2019](https://aclanthology.org/D19-1404/) frame zero-shot classification as textual entailment. ASKT adapts this to intent identification by comparing the entailment logits of “This is an instruction.” and “This is a label.” The higher positive score yields Yes. These hypotheses are experimental proxies, not validated definitions. Declarative capabilities may be missed and diagnostics misclassified. The report records hypotheses, provider, model and available revision. Verify model and parser versions before replay.
 
-**ASKT adaptation.** [Supervised](../src/askt/intents/supervised.py) fits a TF-IDF vocabulary of lowercased words, spaCy part-of-speech tags and adjacent pairs of each. A class-balanced linear SVM learns the weights. A positive decision margin gives Yes. This is a binary decision, not a confidence estimate. Neither the command vocabulary nor handcrafted labels enter this classifier. The splitter still uses its own fallback lexicon. Only the proposition is modeled, so identical wording in different contexts cannot be distinguished.
-
-Supply a JSON array with unique English units and both classes. For example, `[{"text":"Retry the upload.","intent":true},{"text":"Upload failed.","intent":false}]` demonstrates the format. Keep annotations separate from evaluation skills. Each run refits on sorted examples and records the normalized training digest and library versions. Save the exact annotations for replay. No pretrained skill model ships.
-
-**Controlled demonstration.** Run `python experiments/compare.py` from the checkout. This uses the original 48 demo units, separate from the expanded starter dataset. It holds out each of six synthetic domains in turn, fits on the other five and pools predictions over 48 units. With scikit-learn 1.10.0 and en_core_web_sm 3.8.0 the SVM had 23 true positives, eight false positives and one miss (F1 0.836). The [handcrafted baseline](../src/askt/intents/labels.py) had 22 true positives, zero false positives and two misses (F1 0.957). These author-created examples share wording patterns and favor explicit commands. They test the comparison procedure only. No result justifies adopting either classifier as ground truth.
+**Chat alternative.** The [classifier](../src/askt/intents/zero_shot.py) provides an explicit definition, asks for one boolean per proposition and rejects malformed answers. This is prompt-based classification, separate from NLI. Model accuracy requires independent human evaluation. Automated tests use a tiny offline ONNX graph for transport and inference plumbing only.
 
 ## Change one technique at a time
 

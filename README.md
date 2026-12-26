@@ -181,7 +181,7 @@ Also prints `source: environment | user-config`, masked `api_key`, and (for user
 ```text
 askt doctor — LLM / mode readiness
 
-Deterministic extract/generate: available (no network required)
+Deterministic extraction: English parser installed. Local NLI may download model files on first use.
 LLM-assisted mode (--llm): configured (unverified)
   source: user-config
   base_url: https://api.example.com/v1
@@ -195,18 +195,26 @@ LLM-assisted mode (--llm): configured (unverified)
 
 ### `askt extract`
 
-The [three-stage pipeline](docs/intent-pipeline.md) reads bundle text, segments propositions and fits a linear SVM on bundled synthetic examples. Review these experimental predictions. Use `--training reviewed.json` for your own annotations. Install the English model above before extracting intents.
+The [three-stage pipeline](docs/intent-pipeline.md) collects text, segments propositions and classifies them with a pretrained model. Install the English spaCy parser above. No labeled data or training step is required.
+
+```bash
+askt extract ./skill                                    # first use downloads Xenova/bart-large-mnli
+askt extract ./skill --model Xenova/bart-large-mnli       # cached Hugging Face NLI model
+askt extract ./skill --model /path/to/local-nli           # local weights
+askt extract ./skill --llm --model my-chat-model          # configured OpenAI-compatible endpoint
+askt generate ./skill                                    # reuse full extraction
+```
 
 - `--intents-only` writes `intents.json` and skips behavior analysis.
 - `--behaviors-only` writes `behaviors.json` without loading the NLP model.
-- Full runs include the replayable `intent_pipeline` in `extract.json`. These reports can contain sensitive source strings. Keep them private. With `--llm`, selected intent text from across the bundle may reach the configured provider.
-- Generation reuses full reports, rebuilding legacy caches. Partial runs never replace the full cache. After editing a skill, run full extraction again or use `generate --refresh` with the default training data.
+- Full runs include the replayable `intent_pipeline` in `extract.json`. These reports can contain sensitive source strings. Keep them private. With `--llm`, each textual unit (including script strings) is sent to the configured provider.
+- Generation reuses full reports, rebuilding legacy caches. Partial runs never replace the full cache. After editing a skill, run full extraction again or use `generate --refresh` with the desired model.
 
 
 Extract intents and behaviors from a skill directory. Writes `<skill>/.askt/extract.json` unless `-o` overrides the artifact root.
 
 ```bash
-askt extract [-h] [--intents-only | --behaviors-only] [--training JSON] [-o DIR] [--llm] [--extractor NAME] [--list-engines] [skill]
+askt extract [-h] [--intents-only | --behaviors-only] [--model MODEL] [-o DIR] [--llm] [--extractor NAME] [--list-engines] [skill]
 ```
 
 | Argument / flag | Meaning |

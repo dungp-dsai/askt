@@ -74,7 +74,6 @@ def experiment(
         raise ValueError("Choose a bundle or a replay checkpoint")
     if start not in (None, "units", "labels"):
         raise ValueError("Unknown replay stage")
-    from .supervised import Supervised
 
     first = 0
     if replay is not None:
@@ -85,7 +84,7 @@ def experiment(
     if stop is None:
         stop = "labels" if classifier is not None else "units"
     if stop == "labels" and classifier is None:
-        raise ValueError("Choose --training or --baseline to classify units")
+        raise ValueError("Provide a classifier to label units")
     if stop != "labels" and classifier is not None:
         raise ValueError("Classification requires the labels stage")
     last = STAGES.index(stop)
@@ -111,7 +110,7 @@ def experiment(
         }
         if method is (collect, segment, classify)[i]:
             info["packages"] = {name: version(name) for name in PACKAGES[stage]}
-        if isinstance(method, Supervised):
+        if hasattr(method, "metadata"):
             info.update(method.metadata)
         out["methods"][stage] = info
         if stage == "text":

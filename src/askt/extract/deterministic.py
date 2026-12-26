@@ -3,18 +3,16 @@
 from __future__ import annotations
 
 import ast
-import json
 import re
-from importlib.resources import files
 from pathlib import Path
 
 from askt.classify.checkability import classify_intent
 from askt.intents import experiment
-from askt.intents.supervised import Supervised
+from askt.intents.zero_shot import NLI
 from askt.skill.models import Behavior, Intent, SkillPackage, SourceRef
 
 ENGINE_NAME = "deterministic"
-ENGINE_VERSION = "0.2.0"
+ENGINE_VERSION = "0.3.0"
 
 
 def _tokenize(text: str) -> set[str]:
@@ -109,7 +107,9 @@ def _undeclared(intents: list[Intent], behaviors: list[Behavior]) -> list[str]:
     return undeclared
 
 
-def extract(skill: SkillPackage, *, scope="full", training=None, exclude=()) -> dict:
+def extract(
+    skill: SkillPackage, *, scope="full", model=None, classifier=None, exclude=()
+) -> dict:
     payload = {
         "engine": {"name": ENGINE_NAME, "version": ENGINE_VERSION},
         "mode": "deterministic",
@@ -117,22 +117,14 @@ def extract(skill: SkillPackage, *, scope="full", training=None, exclude=()) -> 
         "skill": {"path": str(skill.path), "name": skill.path.name},
     }
     if scope != "behaviors":
-        annotations = training or files("askt.intents").joinpath("starter.json")
         try:
-            classifier = Supervised(json.loads(annotations.read_text(encoding="utf-8")))
-            excluded = set(exclude)
-            if training:
-                excluded.add(training.resolve())
-            report = experiment(skill.path, classifier=classifier, exclude=excluded)
+            report = experiment(
+                skill.path, classifier=classifier or NLI(model), exclude=exclude
+            )
         except ImportError as exc:
             raise ValueError(
-                f"{exc}. Install the English model as described in README.md."
+                f"{exc}. Install the English parser as described in README.md."
             ) from exc
-        except OSError as exc:
-            raise ValueError(f"Cannot read training annotations: {exc}") from exc
-        report["methods"]["labels"]["source"] = (
-            "custom" if training else "synthetic-starter"
-        )
         payload["intent_pipeline"] = report
         intents = []
         for label in report["labels"]:
