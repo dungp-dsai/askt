@@ -54,6 +54,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub = parser.add_subparsers(dest="command")
 
+    intents = sub.add_parser("intents", help="Extract and replay declared intent labels (experimental)")
+    source = intents.add_mutually_exclusive_group(required=True)
+    source.add_argument("bundle", nargs="?")
+    source.add_argument("--replay", metavar="REPORT")
+    intents.add_argument("--stop-after", choices=["text", "units", "labels"], default="labels")
+    intents.add_argument("--from-stage", choices=["units", "labels"])
+
     doctor = sub.add_parser(
         "doctor",
         help="Report LLM readiness; interactive setup on a TTY when missing",
@@ -288,6 +295,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
 
     command = getattr(ns, "command", None)
+    if command == "intents":
+        from askt.intents import run_cli
+
+        return run_cli(ns)
     if command == "doctor":
         return _cmd_doctor(ns)
     if command == "extract":
