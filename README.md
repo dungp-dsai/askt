@@ -4,6 +4,7 @@
 
 ```bash
 pip install askt          # when published
+python -m pip install https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
 askt doctor
 askt extract ./my-skill
 askt generate ./my-skill
@@ -42,7 +43,7 @@ Deterministic by default. LLM enrichment only with explicit `--llm`.
 
 **Today (v0.1+):**
 
-1. **`extract`** — Read `SKILL.md` (+ optional `scripts/**/*.py`) and produce declared intents, observed behaviors, and undeclared behaviors (code without matching docs).
+1. **`extract`** — Read text across the skill bundle and analyze Python scripts and produce declared intents, observed behaviors, and undeclared behaviors (code without matching docs).
 2. **`generate`** — From those intents, emit **dual-class candidates**:
    - **script-checkable** — declarative check specs (`inputs` / `expectations` / `assertions`) for a future harness
    - **live-agent** — prompts + expected outcomes for agent evaluation
@@ -69,6 +70,7 @@ cd askt
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
+python -m pip install https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
 askt --version
 ```
 
@@ -78,6 +80,7 @@ askt --version
 
 ```bash
 pip install askt
+python -m pip install https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
 ```
 
 (Use a version that includes extract/generate once published from this branch/release.)
@@ -89,7 +92,7 @@ pip install askt
 Repo fixtures are under `tests/fixtures/skills/`. Prefer copying them (or using `/tmp`) so local `.askt/` runs do not confuse tests.
 
 ```bash
-# 1. Readiness (deterministic always works; LLM setup is interactive on a TTY)
+# 1. Readiness (check English model availability; LLM setup is interactive on a TTY)
 askt doctor
 # If LLM is NOT ready → answer “Configure LLM now?” [Y/n], enter base URL / key / model
 # If already configured → status only (use `askt doctor --setup` to change it)
@@ -192,10 +195,18 @@ LLM-assisted mode (--llm): configured (unverified)
 
 ### `askt extract`
 
+The [three-stage pipeline](docs/intent-pipeline.md) reads bundle text, segments propositions and fits a linear SVM on bundled synthetic examples. Review these experimental predictions. Use `--training reviewed.json` for your own annotations. Install the English model above before extracting intents.
+
+- `--intents-only` writes `intents.json` and skips behavior analysis.
+- `--behaviors-only` writes `behaviors.json` without loading the NLP model.
+- Full runs include the replayable `intent_pipeline` in `extract.json`. These reports can contain sensitive source strings. Keep them private. With `--llm`, selected intent text from across the bundle may reach the configured provider.
+- Generation reuses full reports, rebuilding legacy caches. Partial runs never replace the full cache. After editing a skill, run full extraction again or use `generate --refresh` with the default training data.
+
+
 Extract intents and behaviors from a skill directory. Writes `<skill>/.askt/extract.json` unless `-o` overrides the artifact root.
 
 ```bash
-askt extract [-h] [-o DIR] [--llm] [--extractor NAME] [--list-engines] [skill]
+askt extract [-h] [--intents-only | --behaviors-only] [--training JSON] [-o DIR] [--llm] [--extractor NAME] [--list-engines] [skill]
 ```
 
 | Argument / flag | Meaning |
@@ -210,6 +221,8 @@ askt extract [-h] [-o DIR] [--llm] [--extractor NAME] [--list-engines] [skill]
 
 ```bash
 askt extract ./my-skill
+askt extract ./my-skill --intents-only
+askt extract ./my-skill --behaviors-only
 askt extract ./my-skill -o /tmp/askt-out
 askt extract --list-engines
 askt extract ./my-skill --extractor deterministic
@@ -384,6 +397,7 @@ To add an in-tree engine: implement the extract/generate callable and `register(
 
 ```bash
 pip install -e ".[dev]"
+python -m pip install https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
 pytest
 ```
 

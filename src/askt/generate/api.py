@@ -18,7 +18,9 @@ class Generator(Protocol):
     version: str
     requires_llm: bool
 
-    def generate(self, extract_payload: dict, *, llm_config: object | None = None) -> dict: ...
+    def generate(
+        self, extract_payload: dict, *, llm_config: object | None = None
+    ) -> dict: ...
 
 
 def run_generate(
@@ -36,6 +38,12 @@ def run_generate(
     extract_file = extract_path(skill.path, output)
 
     need_extract = refresh or not extract_file.is_file()
+    if not need_extract:
+        extract_payload = read_extract(extract_file)
+        need_extract = (
+            extract_payload.get("scope") != "full"
+            or "intent_pipeline" not in extract_payload
+        )
     if need_extract:
         extract_engine = extractor_name
         extract_llm = llm_config if use_llm_for_extract else None
@@ -47,8 +55,6 @@ def run_generate(
             output=output,
             llm_config=extract_llm,
         )
-    else:
-        extract_payload = read_extract(extract_file)
 
     engine = registry.get(engine_name)
     if engine.requires_llm and llm_config is None:

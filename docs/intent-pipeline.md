@@ -1,24 +1,35 @@
 # Identifying declared intents across a skill bundle
 
-`askt intents` is an experimental English baseline. It asks whether each textual unit expresses an intended responsibility of the skill or agent. A positive label is a candidate for review. It says nothing about implementation or test results. The command never uses behavior extraction, execution traces, test coverage or an LLM. Existing `extract` and `generate` use their original engines. This experiment does not overwrite their caches.
+The intent stage of `askt extract` is an experimental English baseline. It asks whether each textual unit expresses an intended responsibility of the skill or agent. A positive label is a candidate for review. It says nothing about implementation or test results. The command never uses behavior extraction, execution traces, test coverage or an LLM. Optional LLM enrichment runs afterward. Checkability tagging and behavior matching are separate downstream operations.
 
 ## Reproduce a run
 
 From a checkout with Python 3.10–3.13, use an isolated environment. The small English model is distributed separately by spaCy. Install dependencies once. All stages then run offline.
 
 ```sh
-python -m pip install -e ".[dev,intents]"
+python -m pip install -e ".[dev]"
 python -m pip install https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl
 python -m pip check
 pytest tests/test_intent_pipeline.py tests/test_intent_replay.py
-askt intents tests/fixtures/skills/text-summarizer --stop-after text > text.json
-askt intents --replay text.json --stop-after units > units.json
-askt intents --replay units.json --training experiments/demo.json > report.json
-askt intents --replay report.json --from-stage units --training experiments/demo.json > rerun.json
-cmp report.json rerun.json
+askt extract tests/fixtures/skills/text-summarizer --intents-only -o /tmp/askt-example
 ```
 
-Without a classifier, `askt intents path/to/skill` stops at units for annotation. For labels supply `--training reviewed.json` or explicitly opt into the old rules with `--baseline`. The example above uses synthetic data for demonstration only. Keep reports **outside** the bundle. They contain raw text, possibly confidential strings. Review them before sharing. Scan only a directory you intend to inspect. Use a stable local copy. This scanner is not a sandbox for hostile inputs.
+The default classifier fits the [synthetic starter data](../src/askt/intents/starter.json) on each run. Replace it with `askt extract ./skill --training reviewed.json`. The bundled annotations illustrate the interface and have no validated accuracy. The older handcrafted classifier remains available to Python experiments only. Keep training data outside the skill. The current training file is excluded from that scan.
+
+Full and intents-only artifacts include a replayable `intent_pipeline` containing source text. Review for secrets before sharing. For a full extraction, use `extract.json` in the following example.
+
+```python
+import json
+from importlib.resources import files
+from pathlib import Path
+from askt.intents import experiment
+from askt.intents.supervised import Supervised
+
+checkpoint = json.loads(Path("/tmp/askt-example/intents.json").read_text())["intent_pipeline"]
+model = Supervised(json.loads(files("askt.intents").joinpath("starter.json").read_text()))
+replayed = experiment(replay=checkpoint, classifier=model)
+assert [x["intent"] for x in replayed["labels"]] == [x["intent"] for x in checkpoint["labels"]]
+```
 
 Schema 1 retains each completed array. Follow `labels[i].unit` into `units`, then `units[j].span` into `text` (zero-based). Source lines start at one. Every label has a boolean and rule name. Duplicate mentions remain visible. Inspect `notes` before interpreting an empty result. Replay uses the saved arrays, never reopens the named sources, and discards downstream results. With a classifier it resumes at units for a text checkpoint and labels for a units or full checkpoint. Save the Git revision, Python version and environment lock alongside reports. The methods field records callable identities, method versions and primary dependency versions. Replay uses currently installed methods and does not install archived versions.
 
@@ -48,7 +59,7 @@ Moonen, *Generating Robust Parsers Using Island Grammars* (WCRE 2001), motivates
 
 Supply a JSON array with unique English units and both classes. For example, `[{"text":"Retry the upload.","intent":true},{"text":"Upload failed.","intent":false}]` demonstrates the format. Keep annotations separate from evaluation skills. Each run refits on sorted examples and records the normalized training digest and library versions. Save the exact annotations for replay. No pretrained skill model ships.
 
-**Controlled demonstration.** Run `python experiments/compare.py` from the checkout. It holds out each of six synthetic domains in turn, fits on the other five and pools predictions over 48 units. With scikit-learn 1.10.0 and en_core_web_sm 3.8.0 the SVM had 23 true positives, eight false positives and one miss (F1 0.836). The [handcrafted baseline](../src/askt/intents/labels.py) had 22 true positives, zero false positives and two misses (F1 0.957). These author-created examples share wording patterns and favor explicit commands. They test the comparison procedure only. No result justifies adopting either classifier as ground truth.
+**Controlled demonstration.** Run `python experiments/compare.py` from the checkout. This uses the original 48 demo units, separate from the expanded starter dataset. It holds out each of six synthetic domains in turn, fits on the other five and pools predictions over 48 units. With scikit-learn 1.10.0 and en_core_web_sm 3.8.0 the SVM had 23 true positives, eight false positives and one miss (F1 0.836). The [handcrafted baseline](../src/askt/intents/labels.py) had 22 true positives, zero false positives and two misses (F1 0.957). These author-created examples share wording patterns and favor explicit commands. They test the comparison procedure only. No result justifies adopting either classifier as ground truth.
 
 ## Change one technique at a time
 
@@ -60,7 +71,7 @@ from askt.intents import experiment
 def modal_only(text, kind):
     return "must" in text.lower().split(), "must-token"
 
-checkpoint = json.loads(Path("units.json").read_text())
+checkpoint = json.loads(Path("/tmp/askt-example/intents.json").read_text())["intent_pipeline"]
 alternative = experiment(replay=checkpoint, start="labels", classifier=modal_only)
 Path("alternative.json").write_text(json.dumps(alternative, indent=2))
 ```

@@ -54,16 +54,6 @@ def build_parser() -> argparse.ArgumentParser:
 
     sub = parser.add_subparsers(dest="command")
 
-    intents = sub.add_parser("intents", help="Extract and replay declared intent labels (experimental)")
-    source = intents.add_mutually_exclusive_group(required=True)
-    source.add_argument("bundle", nargs="?")
-    source.add_argument("--replay", metavar="REPORT")
-    intents.add_argument("--stop-after", choices=["text", "units", "labels"], default=None)
-    intents.add_argument("--from-stage", choices=["units", "labels"])
-    method = intents.add_mutually_exclusive_group()
-    method.add_argument("--training", metavar="JSON", help="Fit a linear SVM on labeled units")
-    method.add_argument("--baseline", action="store_true", help="Compare with legacy handcrafted labels")
-
     doctor = sub.add_parser(
         "doctor",
         help="Report LLM readiness; interactive setup on a TTY when missing",
@@ -97,6 +87,27 @@ def build_parser() -> argparse.ArgumentParser:
             "Deterministic by default. Use --llm for OpenAI-compatible enrichment. "
             "Writes <skill>/.askt/extract.json unless -o is set."
         ),
+    )
+    scope = extract.add_mutually_exclusive_group()
+    scope.add_argument(
+        "--intents-only",
+        dest="scope",
+        action="store_const",
+        const="intents",
+        help="Write intents.json without analyzing behaviors",
+    )
+    scope.add_argument(
+        "--behaviors-only",
+        dest="scope",
+        action="store_const",
+        const="behaviors",
+        help="Write behaviors.json without classifying intents",
+    )
+    extract.set_defaults(scope="full")
+    extract.add_argument(
+        "--training",
+        type=Path,
+        help="Override the starter intent annotations with a JSON file",
     )
     extract.add_argument("skill", nargs="?", help="Path to skill directory")
     extract.add_argument(
@@ -203,6 +214,12 @@ def _cmd_extract(args: argparse.Namespace) -> int:
     except SystemExit as exc:
         return int(exc.code) if isinstance(exc.code, int) else 2
 
+    if args.scope == "behaviors" and (args.training or engine_name == "llm"):
+        print(
+            "error: --behaviors-only cannot use training or LLM enrichment",
+            file=sys.stderr,
+        )
+        return 2
     llm_config = None
     if engine_name == "llm" or args.llm:
         try:
@@ -215,6 +232,8 @@ def _cmd_extract(args: argparse.Namespace) -> int:
     try:
         payload, out = run_extract(
             args.skill,
+            scope=args.scope,
+            training=args.training,
             engine_name=engine_name,
             output=args.output,
             llm_config=llm_config,
@@ -298,10 +317,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
 
     command = getattr(ns, "command", None)
-    if command == "intents":
-        from askt.intents import run_cli
-
-        return run_cli(ns)
     if command == "doctor":
         return _cmd_doctor(ns)
     if command == "extract":

@@ -63,7 +63,9 @@ def ensure_builtins() -> None:
             version=det.ENGINE_VERSION,
             requires_llm=False,
             default=True,
-            extract=lambda skill, llm_config=None: det.extract(skill),
+            extract=lambda skill, llm_config=None, **options: det.extract(
+                skill, **options
+            ),
         )
     )
     register(
@@ -72,8 +74,8 @@ def ensure_builtins() -> None:
             version=llm_enrich.ENGINE_VERSION,
             requires_llm=True,
             default=False,
-            extract=lambda skill, llm_config=None: llm_enrich.extract(
-                skill, llm_config=llm_config
+            extract=lambda skill, llm_config=None, **options: llm_enrich.extract(
+                skill, llm_config=llm_config, **options
             ),
         )
     )

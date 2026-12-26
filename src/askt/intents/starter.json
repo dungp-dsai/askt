@@ -1,0 +1,442 @@
+[
+  {
+    "text": "Schedule a meeting.",
+    "intent": true
+  },
+  {
+    "text": "The assistant must respect time zones.",
+    "intent": true
+  },
+  {
+    "text": "Never double-book participants.",
+    "intent": true
+  },
+  {
+    "text": "If unavailable, offer another slot.",
+    "intent": true
+  },
+  {
+    "text": "Meeting scheduled.",
+    "intent": false
+  },
+  {
+    "text": "What time is it?",
+    "intent": false
+  },
+  {
+    "text": "Calendar preferences",
+    "intent": false
+  },
+  {
+    "text": "This example uses UTC.",
+    "intent": false
+  },
+  {
+    "text": "Compress selected folders.",
+    "intent": true
+  },
+  {
+    "text": "The tool supports incremental backups.",
+    "intent": true
+  },
+  {
+    "text": "Keep the original directory intact.",
+    "intent": true
+  },
+  {
+    "text": "If storage runs out, abort the backup.",
+    "intent": true
+  },
+  {
+    "text": "Archive created.",
+    "intent": false
+  },
+  {
+    "text": "Backup unavailable.",
+    "intent": false
+  },
+  {
+    "text": "How do I restore a folder?",
+    "intent": false
+  },
+  {
+    "text": "Storage settings",
+    "intent": false
+  },
+  {
+    "text": "Translate the selection into French.",
+    "intent": true
+  },
+  {
+    "text": "The agent should preserve proper nouns.",
+    "intent": true
+  },
+  {
+    "text": "Do not translate quoted code.",
+    "intent": true
+  },
+  {
+    "text": "Return only the translation.",
+    "intent": true
+  },
+  {
+    "text": "Language detected.",
+    "intent": false
+  },
+  {
+    "text": "Unsupported language.",
+    "intent": false
+  },
+  {
+    "text": "Can I change the locale?",
+    "intent": false
+  },
+  {
+    "text": "Translation examples",
+    "intent": false
+  },
+  {
+    "text": "Reconcile stock counts.",
+    "intent": true
+  },
+  {
+    "text": "Each record must include a product code.",
+    "intent": true
+  },
+  {
+    "text": "When stock is low, alert the buyer.",
+    "intent": true
+  },
+  {
+    "text": "The skill can export spreadsheets.",
+    "intent": true
+  },
+  {
+    "text": "Inventory updated.",
+    "intent": false
+  },
+  {
+    "text": "No matching products.",
+    "intent": false
+  },
+  {
+    "text": "Product code",
+    "intent": false
+  },
+  {
+    "text": "Should I order more?",
+    "intent": false
+  },
+  {
+    "text": "Sort tracks by artist.",
+    "intent": true
+  },
+  {
+    "text": "The assistant shall retain playlist order.",
+    "intent": true
+  },
+  {
+    "text": "Exclude duplicate tracks.",
+    "intent": true
+  },
+  {
+    "text": "If a track is missing, tell the listener.",
+    "intent": true
+  },
+  {
+    "text": "Playlist saved.",
+    "intent": false
+  },
+  {
+    "text": "No artist found.",
+    "intent": false
+  },
+  {
+    "text": "Does this support albums?",
+    "intent": false
+  },
+  {
+    "text": "Playback history",
+    "intent": false
+  },
+  {
+    "text": "Show the daily forecast.",
+    "intent": true
+  },
+  {
+    "text": "The service provides local forecasts.",
+    "intent": true
+  },
+  {
+    "text": "Do not infer missing temperatures.",
+    "intent": true
+  },
+  {
+    "text": "If data is stale, warn the user.",
+    "intent": true
+  },
+  {
+    "text": "Forecast expired.",
+    "intent": false
+  },
+  {
+    "text": "The station is offline.",
+    "intent": false
+  },
+  {
+    "text": "Temperature units",
+    "intent": false
+  },
+  {
+    "text": "Is it raining?",
+    "intent": false
+  },
+  {
+    "text": "name",
+    "intent": false
+  },
+  {
+    "text": "description",
+    "intent": false
+  },
+  {
+    "text": "metadata",
+    "intent": false
+  },
+  {
+    "text": "usage",
+    "intent": false
+  },
+  {
+    "text": "Options",
+    "intent": false
+  },
+  {
+    "text": "Notes",
+    "intent": false
+  },
+  {
+    "text": "Features",
+    "intent": false
+  },
+  {
+    "text": "Examples",
+    "intent": false
+  },
+  {
+    "text": "Settings",
+    "intent": false
+  },
+  {
+    "text": "References",
+    "intent": false
+  },
+  {
+    "text": "data-cleaner",
+    "intent": false
+  },
+  {
+    "text": "file-sync",
+    "intent": false
+  },
+  {
+    "text": "photo_editor",
+    "intent": false
+  },
+  {
+    "text": "report",
+    "intent": false
+  },
+  {
+    "text": "input",
+    "intent": false
+  },
+  {
+    "text": "--format",
+    "intent": false
+  },
+  {
+    "text": "-x",
+    "intent": false
+  },
+  {
+    "text": "__version__",
+    "intent": false
+  },
+  {
+    "text": "Archive",
+    "intent": false
+  },
+  {
+    "text": "records",
+    "intent": false
+  },
+  {
+    "text": "local",
+    "intent": false
+  },
+  {
+    "text": "Unknown format",
+    "intent": false
+  },
+  {
+    "text": "Invalid token",
+    "intent": false
+  },
+  {
+    "text": "Invalid path",
+    "intent": false
+  },
+  {
+    "text": "Key missing",
+    "intent": false
+  },
+  {
+    "text": "File not found",
+    "intent": false
+  },
+  {
+    "text": "Error: missing value",
+    "intent": false
+  },
+  {
+    "text": "This is a sample configuration.",
+    "intent": false
+  },
+  {
+    "text": "A helper for internal testing",
+    "intent": false
+  },
+  {
+    "text": "Test fixture — no external calls required",
+    "intent": false
+  },
+  {
+    "text": "The directory contains archived logs.",
+    "intent": false
+  },
+  {
+    "text": "Send a receipt",
+    "intent": true
+  },
+  {
+    "text": "Verify the signature",
+    "intent": true
+  },
+  {
+    "text": "Create a new record",
+    "intent": true
+  },
+  {
+    "text": "Notify the operator",
+    "intent": true
+  },
+  {
+    "text": "Handle missing fields",
+    "intent": true
+  },
+  {
+    "text": "Exit with a failure status on timeout",
+    "intent": true
+  },
+  {
+    "text": "Print the error to the console",
+    "intent": true
+  },
+  {
+    "text": "report validation errors",
+    "intent": true
+  },
+  {
+    "text": "Provide a command that accepts a file name",
+    "intent": true
+  },
+  {
+    "text": "Read tabular data",
+    "intent": true
+  },
+  {
+    "text": "Parse the input stream",
+    "intent": true
+  },
+  {
+    "text": "Fetch product information",
+    "intent": true
+  },
+  {
+    "text": "Fetch exchange rates",
+    "intent": true
+  },
+  {
+    "text": "Validate uploaded documents",
+    "intent": true
+  },
+  {
+    "text": "Generate a weekly summary",
+    "intent": true
+  },
+  {
+    "text": "Generate captions for each image",
+    "intent": true
+  },
+  {
+    "text": "Translate the article into Spanish",
+    "intent": true
+  },
+  {
+    "text": "Summarize the report",
+    "intent": true
+  },
+  {
+    "text": "Explain each warning",
+    "intent": true
+  },
+  {
+    "text": "Extract terms from a contract",
+    "intent": true
+  },
+  {
+    "text": "Answer queries using only the supplied context",
+    "intent": true
+  },
+  {
+    "text": "Write validated records to disk",
+    "intent": true
+  },
+  {
+    "text": "Filter entries by date",
+    "intent": true
+  },
+  {
+    "text": "Show the current balance",
+    "intent": true
+  },
+  {
+    "text": "Reject incomplete entries",
+    "intent": true
+  },
+  {
+    "text": "Send status updates",
+    "intent": true
+  },
+  {
+    "text": "Convert images to PNG",
+    "intent": true
+  },
+  {
+    "text": "Return all matching results",
+    "intent": true
+  },
+  {
+    "text": "The agent must never modify source files",
+    "intent": true
+  },
+  {
+    "text": "If delivery fails, retry once",
+    "intent": true
+  },
+  {
+    "text": "Abort when authentication fails",
+    "intent": true
+  }
+]

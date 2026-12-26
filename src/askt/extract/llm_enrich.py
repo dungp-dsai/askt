@@ -11,14 +11,14 @@ from askt.llm.config import LLMConfig
 from askt.skill.models import SkillPackage
 
 ENGINE_NAME = "llm"
-ENGINE_VERSION = "0.1.0"
+ENGINE_VERSION = "0.2.0"
 
 
-def extract(skill: SkillPackage, *, llm_config: Any = None) -> dict:
+def extract(skill: SkillPackage, *, llm_config: Any = None, **options) -> dict:
     if not isinstance(llm_config, LLMConfig):
         raise ValueError("LLM extract requires a valid LLMConfig")
 
-    base = det.extract(skill)
+    base = det.extract(skill, **options)
     doc = skill.skill_doc.read_text(encoding="utf-8")[:8000]
     prompt = (
         "You refine skill intent extraction. Given SKILL.md content and a JSON "
@@ -44,7 +44,11 @@ def extract(skill: SkillPackage, *, llm_config: Any = None) -> dict:
         by_id = {i["id"]: i for i in base["intents"] if isinstance(i, dict)}
         merged = []
         for item in refined["intents"]:
-            if not isinstance(item, dict) or "id" not in item or "statement" not in item:
+            if (
+                not isinstance(item, dict)
+                or "id" not in item
+                or "statement" not in item
+            ):
                 continue
             existing = by_id.get(str(item["id"]))
             if existing:

@@ -112,7 +112,7 @@ def document(data, suffix, warn):
         previous = token.type
 
 
-def collect(root: Path):
+def collect(root: Path, *, exclude=()):
     if not root.is_dir() or root.is_symlink():
         raise ValueError("Expected a skill directory")
     spans, notes = [], []
@@ -130,6 +130,8 @@ def collect(root: Path):
         )
         for name in sorted(files):
             path = Path(folder) / name
+            if path in exclude:
+                continue
             rel = path.relative_to(root).as_posix()
             ext = path.suffix.lower()
 

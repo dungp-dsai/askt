@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import sys
 from importlib.metadata import version
 from pathlib import Path
 
@@ -66,6 +64,7 @@ def experiment(
     replay=None,
     start=None,
     stop=None,
+    exclude=(),
     reader=collect,
     splitter=segment,
     classifier=None,
@@ -116,7 +115,11 @@ def experiment(
             info.update(method.metadata)
         out["methods"][stage] = info
         if stage == "text":
-            out["text"], out["notes"] = reader(Path(bundle))
+            out["text"], out["notes"] = (
+                reader(Path(bundle), exclude=exclude)
+                if reader is collect
+                else reader(Path(bundle))
+            )
         elif stage == "units":
             out["units"] = [
                 {"span": n, "text": t}
@@ -133,36 +136,3 @@ def experiment(
         if i < 2:
             validate(out, i + 1)
     return out
-
-
-def run_cli(ns):
-    try:
-        report = None
-        if ns.replay:
-            report = json.loads(Path(ns.replay).read_text(encoding="utf8"))
-            if not isinstance(report, dict):
-                raise ValueError("Expected a JSON object")
-        classifier = classify if ns.baseline else None
-        if ns.training:
-            from .supervised import Supervised
-
-            classifier = Supervised(
-                json.loads(Path(ns.training).read_text(encoding="utf8"))
-            )
-        out = experiment(
-            ns.bundle,
-            classifier=classifier,
-            replay=report,
-            start=ns.from_stage,
-            stop=ns.stop_after,
-        )
-        print(json.dumps(out, indent=2, sort_keys=True))
-        return 0
-    except ImportError as exc:
-        print(
-            f"{exc}. Install askt[intents] and en_core_web_sm (see docs/intent-pipeline.md)",
-            file=sys.stderr,
-        )
-    except (ValueError, OSError, RecursionError) as exc:
-        print(f"Intent extraction failed: {exc}", file=sys.stderr)
-    return 2

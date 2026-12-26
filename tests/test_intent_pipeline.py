@@ -1,7 +1,6 @@
 """Offline integration tests. CI installs the optional extra and English model."""
 
 import json
-import subprocess
 
 import pytest
 
@@ -157,26 +156,44 @@ def test_boundaries(skill, tmp_path):
     assert not texts & {"private", "ignored"}
 
 
-def test_cli_replay(skill, tmp_path):
-    def run(*args):
-        return subprocess.run(
-            ["askt", "intents", *args], check=False, capture_output=True, text=True
-        )
+def test_integrated_extract(skill, tmp_path):
+    from importlib.resources import files
 
-    path = tmp_path / "report.json"
-    first = run(skill, "--stop-after", "text")
-    assert first.returncode == 0, first.stderr
-    path.write_text(first.stdout)
+    from askt.cli import main
+    from askt.intents.supervised import Supervised
+
+    def load(name):
+        return json.loads((skill / ".askt" / f"{name}.json").read_text())
+
+    assert main(["intents", str(skill)]) == 2
+    assert main(["extract", str(skill), "--intents-only", "--behaviors-only"]) == 2
+    assert main(["extract", str(skill), "--intents-only"]) == 0
+    partial = load("intents")
+    assert "behaviors" not in partial and "undeclared" not in partial
+    assert not (skill / ".askt" / "extract.json").exists()
+    assert main(["extract", str(skill), "--behaviors-only"]) == 0
+    assert "intent_pipeline" not in load("behaviors") and "intents" not in load(
+        "behaviors"
+    )
+    legacy = {**partial, "intents": []}
+    del legacy["intent_pipeline"]
+    (skill / ".askt" / "extract.json").write_text(json.dumps(legacy))
+    assert main(["generate", str(skill)]) == 0
+    full = load("extract")
+    assert full["intents"] == partial["intents"]
+    assert full["behaviors"] == load("behaviors")["behaviors"]
+    assert any(i["source"]["file"].endswith(".ts") for i in full["intents"])
+    checkpoint = full["intent_pipeline"]
+    model = Supervised(
+        json.loads(files("askt.intents").joinpath("starter.json").read_text())
+    )
     skill.rename(tmp_path / "moved")
-    replay = run("--replay", path, "--baseline")
-    assert replay.returncode == 0, replay.stderr
-    assert json.loads(replay.stdout)["labels"]
-    path.write_text(replay.stdout)
-    assert run("--replay", path, "--baseline").stdout == replay.stdout
-    for invalid in ["null", "{", first.stdout.replace('"schema": 1', '"schema": 2')]:
-        path.write_text(invalid)
-        error = run("--replay", path, "--baseline")
-        assert error.returncode == 2 and "Traceback" not in error.stderr
+    replay = experiment(replay=checkpoint, classifier=model)
+    assert [x["intent"] for x in replay["labels"]] == [
+        x["intent"] for x in checkpoint["labels"]
+    ]
+    with pytest.raises(ValueError):
+        experiment(replay={**checkpoint, "schema": 2}, classifier=model)
 
 
 def test_supervised(skill):
@@ -200,3 +217,38 @@ def test_supervised(skill):
     for invalid in [rows[:1], rows * 2, [{"text": "x", "intent": "no"}], {}]:
         with pytest.raises(ValueError):
             Supervised(invalid)
+
+
+def test_training_and_output_are_not_evidence(skill):
+    from askt.extract.api import run_extract
+
+    training = skill / "labels.json"
+    training.write_text(
+        json.dumps(
+            [
+                {"text": "Notify the user.", "intent": True},
+                {"text": "Request failed.", "intent": False},
+            ]
+        )
+    )
+    output = skill / "results"
+    full, path = run_extract(skill, training=training, output=output)
+    assert full["intent_pipeline"]["methods"]["labels"]["source"] == "custom"
+    assert all(
+        span["file"] != "labels.json" for span in full["intent_pipeline"]["text"]
+    )
+    before = path.read_bytes()
+    run_extract(skill, scope="intents", training=training, output=output)
+    run_extract(skill, scope="behaviors", output=output)
+    assert path.read_bytes() == before
+    assert run_extract(skill, training=training, output=output)[0] == full
+
+
+def test_behaviors_without_parser(skill, monkeypatch):
+    from askt.extract import deterministic
+    from askt.extract.api import run_extract
+
+    monkeypatch.setattr(
+        deterministic, "Supervised", lambda *_: pytest.fail("unexpected model load")
+    )
+    assert "intents" not in run_extract(skill, scope="behaviors")[0]
