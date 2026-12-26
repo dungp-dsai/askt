@@ -117,9 +117,24 @@ def propositions(sentence):
     offset, _ = first
     prefix = lead + body[:offset]
     pieces[0] = pieces[0][offset:]
+    # A standalone noun phrase can be reparsed as an imperative. Preserve
+    # compounds whose head coordinates with another noun in the full clause.
+    nominal_starts = {
+        t.idx
+        for t in parser()(body)
+        if len(boundaries) == 1
+        and (
+            (
+                t.dep_ == "compound"
+                and t.head.dep_ == "conj"
+                and t.head.pos_ in {"NOUN", "PROPN"}
+            )
+            or (t.dep_ == "conj" and t.pos_ == "NOUN" and t.head.tag_ == "VBZ")
+        )
+    }
     clauses = [pieces[0]]
     for boundary, piece in zip(boundaries, pieces[1:]):
-        predicate = _predicate(piece)
+        predicate = None if boundary.end() in nominal_starts else _predicate(piece)
         if predicate is None:
             # A noun enumeration can end with an ambiguous noun/verb pair.
             # Do not force the final item into a predicate after a noun sibling.
@@ -150,8 +165,64 @@ def propositions(sentence):
         yield prefix + clause + tail
 
 
+def contextualize(span, value):
+    """Keep structural tokens in the inventory, outside the proposition stream."""
+    kind = span["kind"]
+    if kind == "comment" and span.get("line") == 1 and value.startswith("!/"):
+        return None
+    if kind == "field":
+        return None
+    if kind == "scalar" and span.get("path"):
+        keys = [k for k in span["path"] if isinstance(k, str)]
+        if not keys:
+            return value
+        field = keys[-1].casefold()
+        if [k.casefold() for k in keys[-2:]] == ["requires", "bins"]:
+            return f"Requires executable {value}."
+        if field in {
+            "name",
+            "author",
+            "version",
+            "owner",
+            "slug",
+            "displayname",
+            "publishedat",
+            "commit",
+            "emoji",
+        }:
+            return None
+        if (
+            "install" in keys
+            and field in {"id", "kind", "bins", "package", "formula"}
+            and span.get("has_label")
+        ):
+            return None
+        if " " not in value and field not in {
+            "task",
+            "description",
+            "rule",
+            "label",
+            "triggers",
+        }:
+            return ".".join(map(str, span["path"])) + " = " + value
+    if kind in {"string", "template_string"}:
+        call = span.get("call", "").split(".")[-1]
+        if span.get("syntax") in {"list", "array"} and value.startswith("-"):
+            return None
+        if (
+            " " not in value
+            and span.get("syntax") != "expression_statement"
+            and call not in {"print", "log", "warn", "error", "alert", "info"}
+        ):
+            return None
+    return value
+
+
 def segment(span):
     value = " ".join(span["text"].split())
+    value = contextualize(span, value)
+    if not value:
+        return
     if len(value) > 10000:
         raise ValueError(
             "Text span exceeds 10000 characters, inspect the text checkpoint"
@@ -160,7 +231,25 @@ def segment(span):
         yield value
         return
     for sentence in parser()(value).sents:
-        yield from propositions(sentence.text.strip())
+        text = sentence.text.strip()
+        # Keep the purpose relation explicit when distributing a goal list.
+        purpose = re.fullmatch(
+            r"(.+?) to (enable|support|allow|facilitate) (.+?)[.!]?", text
+        )
+        if (
+            purpose
+            and " and " in purpose[3]
+            and not re.search(r"\b(?:not|never|without|only|unless|if)\b", text, re.I)
+        ):
+            goals = re.split(r",\s+(?:and\s+)?|\s+and\s+", purpose[3])
+            if all(re.fullmatch(r"[\w -]+", goal) for goal in goals) and not any(
+                t.pos_ in {"VERB", "AUX"} and t.tag_ != "VBG"
+                for t in parser()(purpose[3])
+            ):
+                for goal in goals:
+                    yield f"{purpose[1]} to {purpose[2]} {goal}."
+                continue
+        yield from propositions(text)
 
 
-segment.version = 2
+segment.version = 3

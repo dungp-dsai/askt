@@ -72,7 +72,7 @@ def test_bundle(skill):
         "If records exist, return JSON.",
     ]:
         assert labels[text]
-    for text in ["Request failed.", "ledger", "Export", "Invalid account"]:
+    for text in ["Request failed.", "Export", "Invalid account"]:
         assert not labels[text]
     assert next(s for s in spans if s["text"].startswith("If records"))["line"] == 7
     assert experiment(classifier=classify, replay=result, start="units") == result
@@ -323,6 +323,54 @@ def test_coordination(text, expected):
     assert list(segment({"text": text, "kind": "inline"})) == expected
 
 
-def test_noun_enumeration_is_one_proposition():
-    text = "Provide tools for scheduling, inventory, and order processing."
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Provide tools for scheduling, inventory, and order processing.",
+        "The service tracks payments and refund requests.",
+        "Monitor messages and spam reports.",
+    ],
+)
+def test_noun_enumeration_is_one_proposition(text):
     assert list(segment({"text": text, "kind": "inline"})) == [text]
+
+
+def test_structural_context(tmp_path):
+    (tmp_path / "config.json").write_text(
+        '{"requires":{"bins":["tool"]},"install":[{"kind":"apt","label":"Install tool"}]}'
+    )
+    (tmp_path / "main.py").write_text(
+        '#!/usr/bin/python\nargs = ["--quiet", "en"]\nprint("Ready")'
+    )
+    (tmp_path / "main.ts").write_text('const args = ["--verbose"]; console.log("Done")')
+    result = experiment(tmp_path, stop="units")
+    assert {u["text"] for u in result["units"]} == {
+        "Requires executable tool.",
+        "Install tool",
+        "Ready",
+        "Done",
+    }
+    assert next(r for r in result["text"] if r["text"] == "tool")["path"] == [
+        "requires",
+        "bins",
+        0,
+    ]
+    assert (
+        next(r for r in result["text"] if r["text"] == "--verbose")["syntax"] == "array"
+    )
+    assert experiment(replay=result, start="units", stop="units") == result
+
+
+def test_purpose_list():
+    assert list(
+        segment(
+            {
+                "kind": "inline",
+                "text": "Collect logs to enable analysis, auditing, and reporting.",
+            }
+        )
+    ) == [
+        "Collect logs to enable analysis.",
+        "Collect logs to enable auditing.",
+        "Collect logs to enable reporting.",
+    ]

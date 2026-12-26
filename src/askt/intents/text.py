@@ -67,7 +67,17 @@ def code(data, language, warn):
                         end = child.end_byte - node.start_byte
                         content = content[:start] + b"{...}" + content[end:]
                 value = content[opening + width : -width].decode()
-            yield node.start_point.row + 1, node.type, value
+            parent = node.parent
+            context = {"syntax": parent.type if parent else "root"}
+            if (
+                parent
+                and parent.type in {"argument_list", "arguments"}
+                and parent.parent
+            ):
+                function = parent.parent.child_by_field_name("function")
+                if function:
+                    context["call"] = function.text[:160].decode(errors="replace")
+            yield node.start_point.row + 1, node.type, value, context
         else:
             stack.extend(reversed(node.children))
 
@@ -75,9 +85,46 @@ def code(data, language, warn):
 def scalars(data, offset=0):
     import yaml
 
-    for token in yaml.scan(data, Loader=yaml.SafeLoader):
-        if isinstance(token, yaml.tokens.ScalarToken):
-            yield offset + token.start_mark.line + 1, "scalar", token.value
+    # Compose nodes without constructing objects or expanding aliases.
+    seen = set()
+
+    def walk(node, path, has_label=False):
+        if id(node) in seen:
+            return
+        seen.add(id(node))
+        if isinstance(node, yaml.MappingNode):
+            has_label = any(
+                k.value == "label"
+                and isinstance(v, yaml.ScalarNode)
+                and v.value.strip()
+                for k, v in node.value
+            )
+            for key, child in node.value:
+                if not isinstance(key, yaml.ScalarNode):
+                    yield from walk(key, path)
+                    yield from walk(child, path)
+                    continue
+                field = [*path, key.value]
+                yield (
+                    offset + key.start_mark.line + 1,
+                    "field",
+                    key.value,
+                    {"path": field},
+                )
+                yield from walk(child, field, has_label)
+        elif isinstance(node, yaml.SequenceNode):
+            for index, child in enumerate(node.value):
+                yield from walk(child, [*path, index], has_label)
+        elif isinstance(node, yaml.ScalarNode):
+            yield (
+                offset + node.start_mark.line + 1,
+                "scalar",
+                node.value,
+                {"path": path, "has_label": has_label},
+            )
+
+    for root in yaml.compose_all(data, Loader=yaml.SafeLoader):
+        yield from walk(root, [])
 
 
 def document(data, suffix, warn):
@@ -158,7 +205,7 @@ def collect(root: Path, *, exclude=()):
                     if ext in GRAMMARS
                     else document(data, ext, warn)
                 )
-                for line, kind, value in rows:
+                for line, kind, value, *context in rows:
                     if value.strip():
                         spans.append(
                             {
@@ -166,8 +213,12 @@ def collect(root: Path, *, exclude=()):
                                 "line": line,
                                 "kind": kind,
                                 "text": value.strip(),
+                                **(context[0] if context else {}),
                             }
                         )
             except (OSError, UnicodeError, RecursionError) as exc:
                 warn(type(exc).__name__)
     return spans, notes
+
+
+collect.version = 2
