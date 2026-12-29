@@ -40,6 +40,14 @@ def grammar(name):
     )
 
 
+def _clean_comment(raw: str) -> str:
+    if raw.startswith("/*"):
+        inner = re.sub(r"^/\*+|\*+/$", "", raw)
+        lines = [re.sub(r"^\s*\*\s?", "", line) for line in inner.splitlines()]
+        return "\n".join(lines)
+    return re.sub(r"^(?:#|//)\s?", "", raw)
+
+
 def code(data, language, warn):
     from tree_sitter import Parser
 
@@ -52,7 +60,7 @@ def code(data, language, warn):
         if node.type in {"comment", "string", "template_string", "jsx_text"}:
             raw = node.text.decode()
             if node.type == "comment":
-                value = re.sub(r"^(#|//|/\*+)|\*/$", "", raw)
+                value = _clean_comment(raw)
             elif node.type == "jsx_text":
                 value = raw
             else:
@@ -69,12 +77,25 @@ def code(data, language, warn):
                 value = content[opening + width : -width].decode()
             parent = node.parent
             context = {"syntax": parent.type if parent else "root"}
-            if (
+            if parent and parent.type == "expression_statement":
+                grand = parent.parent
+                if grand and grand.type in {"module", "block"}:
+                    context["role"] = "docstring"
+            call_args = None
+            if parent and parent.type in {"argument_list", "arguments"}:
+                call_args = parent
+            elif (
                 parent
-                and parent.type in {"argument_list", "arguments"}
+                and parent.type == "keyword_argument"
                 and parent.parent
+                and parent.parent.type in {"argument_list", "arguments"}
             ):
-                function = parent.parent.child_by_field_name("function")
+                arg_name = parent.child_by_field_name("name")
+                if arg_name:
+                    context["keyword"] = arg_name.text[:64].decode(errors="replace")
+                call_args = parent.parent
+            if call_args and call_args.parent:
+                function = call_args.parent.child_by_field_name("function")
                 if function:
                     context["call"] = function.text[:160].decode(errors="replace")
             yield node.start_point.row + 1, node.type, value, context
@@ -127,6 +148,17 @@ def scalars(data, offset=0):
         yield from walk(root, [])
 
 
+_MD_CONTAINERS = {
+    "heading_open": "heading",
+    "th_open": "table_header",
+    "td_open": "table_cell",
+    "list_item_open": "list_item",
+    "blockquote_open": "blockquote",
+    "paragraph_open": "paragraph",
+}
+_MD_CLOSERS = {k.replace("_open", "_close"): v for k, v in _MD_CONTAINERS.items()}
+
+
 def document(data, suffix, warn):
     import yaml
     from markdown_it import MarkdownIt
@@ -149,14 +181,34 @@ def document(data, suffix, warn):
                     warn("invalid frontmatter")
                 break
     row = 0
-    previous = ""
+    containers: list[str] = []
     for token in MarkdownIt().enable("table").parse("".join(lines[offset:])):
-        if token.type in {"inline", "fence", "code_block", "html_block"}:
-            kind = "heading" if previous == "heading_open" else token.type
-            yield offset + ((token.map or [row])[0]) + 1, kind, token.content
+        if token.type in _MD_CONTAINERS:
+            containers.append(_MD_CONTAINERS[token.type])
+        elif token.type in _MD_CLOSERS:
+            if containers and containers[-1] == _MD_CLOSERS[token.type]:
+                containers.pop()
+        elif token.type in {"inline", "fence", "code_block", "html_block"}:
+            line_no = offset + ((token.map or [row])[0]) + 1
+            if token.type == "inline":
+                if "heading" in containers:
+                    yield line_no, "heading", token.content
+                else:
+                    if "table_header" in containers:
+                        role = "table_header"
+                    elif "table_cell" in containers:
+                        role = "table_cell"
+                    elif "blockquote" in containers:
+                        role = "blockquote"
+                    elif "list_item" in containers:
+                        role = "list_item"
+                    else:
+                        role = "paragraph"
+                    yield line_no, "inline", token.content, {"role": role}
+            else:
+                yield line_no, token.type, token.content
         if token.map:
             row = token.map[0]
-        previous = token.type
 
 
 def collect(root: Path, *, exclude=()):
@@ -221,4 +273,4 @@ def collect(root: Path, *, exclude=()):
     return spans, notes
 
 
-collect.version = 2
+collect.version = 3
