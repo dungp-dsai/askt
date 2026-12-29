@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .labels import classify
 from .text import collect
-from .units import render_unit, segment
+from .units import deduplicate_units, render_unit, segment
 
 STAGES = ("text", "units", "labels")
 PACKAGES = {
@@ -141,11 +141,12 @@ def experiment(
                 else reader(Path(bundle))
             )
         elif stage == "units":
-            out["units"] = [
+            units = [
                 {"span": n, "text": t} if isinstance(t, str) else {**t, "span": n}
                 for n, s in enumerate(out["text"])
                 for t in splitter(s)
             ]
+            out["units"] = deduplicate_units(out, units)
         else:
             out["labels"] = []
             for n, unit in enumerate(out["units"]):

@@ -18,6 +18,7 @@ Pipeline grounded in requirements demarcation and clause-based decomposition:
 from __future__ import annotations
 
 import re
+import unicodedata
 from functools import lru_cache
 
 # Short imperatives can be misparsed as noun phrases by small English models.
@@ -1081,6 +1082,38 @@ def segment(span: dict):
                     "target": [raw_t_start, raw_t_end],
                     "text": atomic_text,
                 }
+
+
+_QUOTE_DASH_TABLE = str.maketrans(
+    {
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u201c": '"',
+        "\u201d": '"',
+        "\u2013": "-",
+        "\u2014": "-",
+    }
+)
+
+
+def normalize_key(text: str) -> str:
+    """Canonical string key for exact-candidate deduplication."""
+    norm = unicodedata.normalize("NFKC", text).translate(_QUOTE_DASH_TABLE)
+    norm = " ".join(norm.split()).casefold()
+    return norm.rstrip(".!;,:")
+
+
+def deduplicate_units(report: dict, units: list[dict]) -> list[dict]:
+    """Drop exact duplicate candidate units while preserving first-seen order."""
+    seen: set[str] = set()
+    unique: list[dict] = []
+    for unit in units:
+        key = normalize_key(render_unit(report, unit))
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        unique.append(unit)
+    return unique
 
 
 def render_unit(report: dict, unit: dict) -> str:

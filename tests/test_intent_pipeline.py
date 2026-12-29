@@ -574,3 +574,32 @@ def test_fixture_skills_clean_candidates(youtube_skill, summarizer_skill):
     assert "Summarize long documents." in sm_units
     assert "Answer user questions in natural language." in sm_units
 
+
+def test_deduplicate_exact_candidates(tmp_path):
+    (tmp_path / "SKILL.md").write_text(
+        "---\n"
+        "name: dedup-demo\n"
+        "description: Validate invoices.\n"
+        "---\n\n"
+        "-   validate   invoices\n"
+        "- Validate invoices!\n"
+        "- Do not validate invoices.\n"
+        "- Validate invoices?\n",
+        encoding="utf8",
+    )
+    (tmp_path / "check.py").write_text(
+        '"""Validate invoices."""\n'
+        '# "Validate" — invoices.\n',
+        encoding="utf8",
+    )
+    report = experiment(tmp_path, stop="units")
+    units = [render_unit(report, u) for u in report["units"]]
+    assert units == [
+        "Validate invoices.",
+        "Do not validate invoices.",
+        "Validate invoices?",
+    ]
+    assert report["text"][report["units"][0]["span"]]["file"] == "SKILL.md"
+    assert experiment(replay=report, start="units", stop="units") == report
+
+
