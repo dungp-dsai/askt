@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .labels import classify
 from .text import collect
-from .units import segment
+from .units import render_unit, segment
 
 STAGES = ("text", "units", "labels")
 PACKAGES = {
@@ -27,7 +27,7 @@ PACKAGES = {
 def validate(report, upto):
     if (
         not isinstance(report, dict)
-        or report.get("schema") != 1
+        or report.get("schema") not in (1, 2)
         or not isinstance(report.get("methods"), dict)
     ):
         raise ValueError("Invalid intent report")
@@ -39,6 +39,22 @@ def validate(report, upto):
         if not isinstance(report.get(stage), list) or stage not in report["methods"]:
             raise ValueError(f"Missing {stage} checkpoint")
         for row in report[stage]:
+            if stage == "units" and isinstance(row, dict) and "text" not in row:
+                index = row.get("span")
+                if type(index) is not int or not 0 <= index < len(report["text"]):
+                    raise ValueError("Invalid span reference")
+                lo, hi = 0, len(report["text"][index]["text"])
+                for field in ("sentence", "target"):
+                    pair = row.get(field)
+                    if not (
+                        isinstance(pair, list)
+                        and len(pair) == 2
+                        and all(type(v) is int for v in pair)
+                        and lo <= pair[0] < pair[1] <= hi
+                    ):
+                        raise ValueError(f"Invalid {field} offsets")
+                    lo, hi = pair
+                continue
             if (
                 not isinstance(row, dict)
                 or not isinstance(row.get("text"), str)
@@ -91,11 +107,11 @@ def experiment(
     if first > last:
         raise ValueError("Cannot stop before replay starts")
     if replay is None:
-        out = {"schema": 1, "methods": {}}
+        out = {"schema": 2, "methods": {}}
     else:
         validate(replay, first)
         out = {
-            "schema": 1,
+            "schema": 2,
             "methods": {k: replay["methods"][k] for k in STAGES[:first]},
             "notes": replay["notes"],
             **{k: replay[k] for k in STAGES[:first]},
@@ -121,14 +137,16 @@ def experiment(
             )
         elif stage == "units":
             out["units"] = [
-                {"span": n, "text": t}
+                {"span": n, "text": t} if isinstance(t, str) else {**t, "span": n}
                 for n, s in enumerate(out["text"])
                 for t in splitter(s)
             ]
         else:
             out["labels"] = []
             for n, unit in enumerate(out["units"]):
-                yes, rule = classifier(unit["text"], out["text"][unit["span"]]["kind"])
+                yes, rule = classifier(
+                    render_unit(out, unit), out["text"][unit["span"]]["kind"]
+                )
                 if type(yes) is not bool or not isinstance(rule, str):
                     raise ValueError("Expected (bool, rule name)")
                 out["labels"].append({"unit": n, "intent": yes, "rule": rule})

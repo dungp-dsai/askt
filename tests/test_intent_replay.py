@@ -40,7 +40,28 @@ def test_replay_requires_prerequisites():
         experiment(
             replay={"schema": 1, "notes": [], "methods": {"text": {}}, "text": []},
             start="labels",
-            classifier=lambda text,kind:(False,"constant"),
+            classifier=lambda text, kind: (False, "constant"),
         )
     with pytest.raises(ValueError, match="bundle or a replay"):
         experiment(".", start="units")
+
+
+def test_legacy_text_units_replay_without_parser():
+    checkpoint = {
+        "schema": 1,
+        "methods": {"text": {}, "units": {}},
+        "notes": [],
+        "text": [
+            {
+                "file": "x.md",
+                "line": 1,
+                "kind": "inline",
+                "text": "Open and read files.",
+            }
+        ],
+        "units": [{"span": 0, "text": "Open files."}],
+    }
+    result = experiment(
+        replay=checkpoint, classifier=lambda t, k: (t == "Open files.", "legacy")
+    )
+    assert result["labels"][0]["intent"]

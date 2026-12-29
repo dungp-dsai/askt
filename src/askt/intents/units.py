@@ -86,42 +86,53 @@ def _predicate(phrase, *, initial=False):
     return verb.idx, any(t.dep_ == "dobj" for t in doc[verb.i + 1 :])
 
 
-def propositions(sentence):
-    if not re.search(r"\b(?:and|or)\b", sentence, re.I) or re.search(
-        r"\b(?:nor|never|not|except|without|only|either|neither)\b|n't\b",
-        sentence,
-        re.I,
+def _ranges(text, boundaries):
+    starts = [0, *(m.end() for m in boundaries)]
+    ends = [*(m.start() for m in boundaries), len(text)]
+    return list(zip(starts, ends, strict=True))
+
+
+def _purposes(body):
+    match = re.fullmatch(
+        r"(?:(.+?)\s+to\s+)?(?:enable|support|allow|facilitate)\s+(.+)", body, re.I
+    )
+    if not match:
+        return None
+    goals = match[2]
+    items = _ranges(goals, list(_BOUNDARY.finditer(goals)))
+    if len(items) < 2 or not all(
+        re.fullmatch(r"[\w -]+", goals[a:b]) for a, b in items
     ):
-        yield sentence
-        return
-    lead, body, tail = split_guard(sentence)
-    # A subordinate purpose can itself contain coordinated predicates.
-    if tail and re.search(r"\bto\s+\w+.*\b(?:and|or)\b", tail, re.I):
-        body += tail
-        tail = ""
-    if any(c in body for c in '`"()[]'):
-        yield sentence
-        return
+        return None
+    if any(t.pos_ in {"VERB", "AUX"} and t.tag_ != "VBG" for t in parser()(goals)):
+        return None
+    # The governing action occurs only once. Each purpose points into its list.
+    main = [match.span(1)] if match[1] else []
+    return main + [(match.start(2) + a, match.start(2) + b) for a, b in items]
+
+
+def _actions(body):
     boundaries = list(_BOUNDARY.finditer(body))
     if not boundaries or len(boundaries) > 32:
-        yield sentence
-        return
-    pieces = _BOUNDARY.split(body)
-    if not all(p.strip() for p in pieces):
-        yield sentence
-        return
-    first = _predicate(pieces[0], initial=True)
+        return None
+    ranges = _ranges(body, boundaries)
+    if any(not body[a:b].strip() for a, b in ranges):
+        return None
+    doc = parser()(body)
+    first = _predicate(body[: ranges[0][1]], initial=True)
+    # A single imperative may look adjectival without its coordinated verb.
+    if (
+        first is None
+        and doc[0].pos_ == "VERB"
+        and doc[0].idx + len(doc[0]) == ranges[0][1]
+    ):
+        first = (doc[0].idx, False)
     if first is None:
-        yield sentence
-        return
-    offset, _ = first
-    prefix = lead + body[:offset]
-    pieces[0] = pieces[0][offset:]
-    # A standalone noun phrase can be reparsed as an imperative. Preserve
-    # compounds whose head coordinates with another noun in the full clause.
+        return None
+    # A noun compound can look imperative in isolation.
     nominal_starts = {
         t.idx
-        for t in parser()(body)
+        for t in doc
         if len(boundaries) == 1
         and (
             (
@@ -132,40 +143,50 @@ def propositions(sentence):
             or (t.dep_ == "conj" and t.pos_ == "NOUN" and t.head.tag_ == "VBZ")
         )
     }
-    clauses = [pieces[0]]
-    for boundary, piece in zip(boundaries, pieces[1:]):
-        predicate = None if boundary.end() in nominal_starts else _predicate(piece)
-        if predicate is None:
-            # A noun enumeration can end with an ambiguous noun/verb pair.
-            # Do not force the final item into a predicate after a noun sibling.
-            if len(boundaries) > 1 and boundary.group().startswith(","):
-                yield sentence
-                return
-            clauses[-1] += boundary.group() + piece
-            continue
-        # Carry a shared direct object over bare coordinated verbs. Do not
-        # promote alternative verbs with one object into two obligations.
-        if len(clauses[-1].split()) == 1 and clauses[-1].lower() not in {
-            "retry",
-            "exit",
-        }:
-            if "or" in boundary.group().lower() or not predicate[1]:
-                clauses[-1] += boundary.group() + piece
-                continue
-            obj = piece.partition(" ")[2].rstrip(".!?")
-            if not obj:
-                yield sentence
-                return
-            clauses[-1] += " " + obj
-        clauses.append(piece)
-    if len(clauses) == 1:
-        yield sentence
-        return
-    for clause in clauses:
-        yield prefix + clause + tail
+    result = [(first[0], ranges[0][1])]
+    for a, b in ranges[1:]:
+        predicate = _predicate(body[a:b])
+        if a in nominal_starts or predicate is None:
+            return None
+        result.append((a, b))
+    # For "open and inspect the file", both targets share the trailing object.
+    initial = body[slice(*result[0])]
+    if (
+        len(initial.split()) == 1
+        and initial.lower() not in {"retry", "exit"}
+        and predicate[1]
+    ):
+        a, b = result[-1]
+        result[-1] = (a, a + len(body[a:b].split()[0]))
+    return result
 
 
-def contextualize(span, value):
+def targets(sentence):
+    """Return half-open focus ranges. All qualifiers stay in the parent."""
+    whole = [(0, len(sentence))]
+    if not re.search(r"\b(?:and|or)\b", sentence, re.I) or re.search(
+        r"\b(?:nor|never|not|except|without|only|either|neither)\b|n't\b",
+        sentence,
+        re.I,
+    ):
+        return whole
+    lead, body, tail = split_guard(sentence)
+    if (
+        tail
+        and body.lower() == "use"
+        and re.search(r"\bto\s+\w+.*\b(?:and|or)\b", tail, re.I)
+    ):
+        body += tail
+    body = body.rstrip(".!?").rstrip()
+    if any(c in body for c in '`"()[]'):
+        return whole
+    parts = _purposes(body) or _actions(body)
+    if not parts:
+        return whole
+    return [(len(lead) + a, len(lead) + b) for a, b in parts]
+
+
+def _candidate(span, value):
     """Keep structural tokens in the inventory, outside the proposition stream."""
     kind = span["kind"]
     if kind == "comment" and span.get("line") == 1 and value.startswith("!/"):
@@ -178,7 +199,7 @@ def contextualize(span, value):
             return value
         field = keys[-1].casefold()
         if [k.casefold() for k in keys[-2:]] == ["requires", "bins"]:
-            return f"Requires executable {value}."
+            return value
         if field in {
             "name",
             "author",
@@ -197,14 +218,6 @@ def contextualize(span, value):
             and span.get("has_label")
         ):
             return None
-        if " " not in value and field not in {
-            "task",
-            "description",
-            "rule",
-            "label",
-            "triggers",
-        }:
-            return ".".join(map(str, span["path"])) + " = " + value
     if kind in {"string", "template_string"}:
         call = span.get("call", "").split(".")[-1]
         if span.get("syntax") in {"list", "array"} and value.startswith("-"):
@@ -218,38 +231,50 @@ def contextualize(span, value):
     return value
 
 
-def segment(span):
-    value = " ".join(span["text"].split())
-    value = contextualize(span, value)
-    if not value:
-        return
+def sentences(span):
+    """Return source offsets without flattening whitespace or rewriting text."""
+    value = span["text"]
     if len(value) > 10000:
         raise ValueError(
             "Text span exceeds 10000 characters, inspect the text checkpoint"
         )
-    if span["kind"] in {"heading", "code_block", "fence", "html_block"}:
-        yield value
+    if not _candidate(span, value):
         return
-    for sentence in parser()(value).sents:
-        text = sentence.text.strip()
-        # Keep the purpose relation explicit when distributing a goal list.
-        purpose = re.fullmatch(
-            r"(.+?) to (enable|support|allow|facilitate) (.+?)[.!]?", text
-        )
-        if (
-            purpose
-            and " and " in purpose[3]
-            and not re.search(r"\b(?:not|never|without|only|unless|if)\b", text, re.I)
-        ):
-            goals = re.split(r",\s+(?:and\s+)?|\s+and\s+", purpose[3])
-            if all(re.fullmatch(r"[\w -]+", goal) for goal in goals) and not any(
-                t.pos_ in {"VERB", "AUX"} and t.tag_ != "VBG"
-                for t in parser()(purpose[3])
-            ):
-                for goal in goals:
-                    yield f"{purpose[1]} to {purpose[2]} {goal}."
-                continue
-        yield from propositions(text)
+    if span["kind"] in BLOCKS:
+        yield 0, len(value)
+        return
+    for sent in parser()(value).sents:
+        if sent.text.strip():
+            yield (
+                sent.start_char + len(sent.text) - len(sent.text.lstrip()),
+                sent.start_char + len(sent.text.rstrip()),
+            )
 
 
-segment.version = 3
+BLOCKS = {"heading", "code_block", "fence", "html_block"}
+
+
+def segment(span):
+    for start, end in sentences(span):
+        text = span["text"][start:end]
+        ranges = [(0, len(text))] if span["kind"] in BLOCKS else targets(text)
+        for a, b in ranges:
+            yield {"sentence": [start, end], "target": [start + a, start + b]}
+
+
+def render_unit(report, unit):
+    """Render context for string-based consumers only, never for storage in units."""
+    if "text" in unit:
+        return unit["text"]
+    span = report["text"][unit["span"]]
+    text = span["text"]
+    start, end = unit["sentence"]
+    a, b = unit["target"]
+    if (a, b) != (start, end):
+        return f"{text[start:a]}⟦{text[a:b]}⟧{text[b:end]}"
+    if span.get("path") and not any(c.isspace() for c in text):
+        return ".".join(map(str, span["path"])) + " = " + text
+    return text[start:end]
+
+
+segment.version = 4

@@ -4,12 +4,18 @@ import json
 
 import pytest
 
-from askt.intents import experiment
+from askt.intents import experiment, render_unit
 from askt.intents.labels import classify
 from askt.intents.units import segment
 
 pytest.importorskip("en_core_web_sm")
 pytest.importorskip("tree_sitter_javascript")
+
+
+def focus(text):
+    return [
+        text[slice(*u["target"])] for u in segment({"text": text, "kind": "inline"})
+    ]
 
 
 @pytest.fixture
@@ -61,7 +67,7 @@ def test_bundle(skill):
         "Never expose customer names.",
     }
     labels = {
-        u["text"]: label["intent"]
+        render_unit(result, u): label["intent"]
         for u, label in zip(result["units"], result["labels"], strict=True)
     }
     for text in [
@@ -69,7 +75,7 @@ def test_bundle(skill):
         "Do not delete files.",
         "Notify the user.",
         "Validate invoices.",
-        "If records exist, return JSON.",
+        "If records exist, fetch records and ⟦return JSON⟧.",
     ]:
         assert labels[text]
     for text in ["Request failed.", "Export", "Invalid account"]:
@@ -84,30 +90,30 @@ def test_bundle(skill):
     [
         (
             "If processing fails, retry and notify the user.",
-            ["If processing fails, retry", "If processing fails, notify the user."],
+            ["retry", "notify the user"],
         ),
         (
             "The agent must display an error and terminate the process.",
             [
-                "The agent must display an error",
-                "The agent must terminate the process.",
+                "display an error",
+                "terminate the process",
             ],
         ),
         (
             "Save files and notify users when ready.",
-            ["Save files when ready.", "notify users when ready."],
+            ["Save files", "notify users"],
         ),
         ("Do not save files and folders.", ["Do not save files and folders."]),
         ("Return CSV or JSON.", ["Return CSV or JSON."]),
         ("Fetch reports. Send receipts.", ["Fetch reports.", "Send receipts."]),
         (
             "Download and summarize the transcript.",
-            ["Download the transcript", "summarize the transcript."],
+            ["Download", "summarize"],
         ),
     ],
 )
 def test_units(text, expected):
-    assert list(segment({"text": text, "kind": "inline"})) == expected
+    assert focus(text) == expected
 
 
 @pytest.mark.parametrize(
@@ -190,7 +196,7 @@ def test_integrated_extract(skill, tmp_path):
         x["intent"] for x in checkpoint["labels"]
     ]
     with pytest.raises(ValueError):
-        experiment(replay={**checkpoint, "schema": 2}, classifier=model)
+        experiment(replay={**checkpoint, "schema": 3}, classifier=model)
 
 
 def test_output_is_not_evidence(skill):
@@ -217,17 +223,14 @@ def test_behaviors_without_parser(skill, monkeypatch):
 
 
 def test_usage_list_keeps_shared_condition():
-    def split(text):
-        return list(segment({"text": text, "kind": "inline"}))
-
     prefix = "Use when you need to "
-    assert split(prefix + "create a chart, filter records, or export data.") == [
-        prefix + "create a chart",
-        prefix + "filter records",
-        prefix + "export data.",
+    assert focus(prefix + "create a chart, filter records, or export data.") == [
+        "create a chart",
+        "filter records",
+        "export data",
     ]
     text = prefix + "return JSON or CSV."
-    assert split(text) == [text]
+    assert focus(text) == [text]
 
 
 def test_hub_download_and_labels(nli_fixture, monkeypatch):
@@ -291,36 +294,36 @@ def test_chat_override_and_invalid_reply(tmp_path, monkeypatch):
         (
             "Users can create invoices, send reminders, or export data.",
             [
-                "Users can create invoices",
-                "Users can send reminders",
-                "Users can export data.",
+                "create invoices",
+                "send reminders",
+                "export data",
             ],
         ),
         (
             "If offline, save and encrypt the report.",
-            ["If offline, save the report", "If offline, encrypt the report."],
+            ["save", "encrypt"],
         ),
         (
             "The tool reads files and writes reports.",
-            ["The tool reads files", "The tool writes reports."],
+            ["reads files", "writes reports"],
         ),
         ("Save images and audio files.", ["Save images and audio files."]),
         (
             "Use this tool to parse XML, convert images, and generate captions.",
             [
-                "Use this tool to parse XML",
-                "Use this tool to convert images",
-                "Use this tool to generate captions.",
+                "parse XML",
+                "convert images",
+                "generate captions",
             ],
         ),
         (
             "The agent must fetch and validate the data.",
-            ["The agent must fetch the data", "The agent must validate the data."],
+            ["fetch", "validate"],
         ),
     ],
 )
 def test_coordination(text, expected):
-    assert list(segment({"text": text, "kind": "inline"})) == expected
+    assert focus(text) == expected
 
 
 @pytest.mark.parametrize(
@@ -332,7 +335,7 @@ def test_coordination(text, expected):
     ],
 )
 def test_noun_enumeration_is_one_proposition(text):
-    assert list(segment({"text": text, "kind": "inline"})) == [text]
+    assert focus(text) == [text]
 
 
 def test_structural_context(tmp_path):
@@ -344,8 +347,8 @@ def test_structural_context(tmp_path):
     )
     (tmp_path / "main.ts").write_text('const args = ["--verbose"]; console.log("Done")')
     result = experiment(tmp_path, stop="units")
-    assert {u["text"] for u in result["units"]} == {
-        "Requires executable tool.",
+    assert {render_unit(result, u) for u in result["units"]} == {
+        "requires.bins.0 = tool",
         "Install tool",
         "Ready",
         "Done",
@@ -362,15 +365,53 @@ def test_structural_context(tmp_path):
 
 
 def test_purpose_list():
-    assert list(
-        segment(
-            {
-                "kind": "inline",
-                "text": "Collect logs to enable analysis, auditing, and reporting.",
-            }
-        )
-    ) == [
-        "Collect logs to enable analysis.",
-        "Collect logs to enable auditing.",
-        "Collect logs to enable reporting.",
+    assert focus("Collect logs to enable analysis, auditing, and reporting.") == [
+        "Collect logs",
+        "analysis",
+        "auditing",
+        "reporting",
+    ]
+    assert focus("Enable indexing, search, and export.") == [
+        "indexing",
+        "search",
+        "export",
+    ]
+
+
+def test_extract_offsets_and_replay(tmp_path):
+    text = "Café. Save files or save files."
+    (tmp_path / "task.md").write_text(text)
+    report = experiment(tmp_path, stop="units")
+    assert report["text"][0]["text"] == text
+    assert report["units"] == [
+        {"span": 0, "sentence": [0, 5], "target": [0, 5]},
+        {"span": 0, "sentence": [6, 31], "target": [6, 16]},
+        {"span": 0, "sentence": [6, 31], "target": [20, 30]},
+    ]
+    assert render_unit(report, report["units"][2]) == "Save files or ⟦save files⟧."
+    report["units"][2]["target"] = [0, 30]
+    with pytest.raises(ValueError, match="target offsets"):
+        experiment(replay=report, classifier=classify)
+
+
+def test_preserve_shared_context():
+    text = "If offline, save and encrypt the report."
+    units = list(segment({"text": text, "kind": "inline"}))
+    assert len(units) == 2
+    for unit in units:
+        assert text[slice(*unit["sentence"])] == text
+    assert focus("Compare old and new records.") == ["Compare old and new records."]
+
+
+def test_shared_object_and_purpose_targets():
+    assert focus("Open and inspect the archive.") == ["Open", "inspect"]
+    assert focus("Use when you need to create a chart or filter records.") == [
+        "create a chart",
+        "filter records",
+    ]
+    assert focus("If storage is full, return an error.") == [
+        "If storage is full, return an error."
+    ]
+    assert focus("Save files when asked to open and inspect them.") == [
+        "Save files when asked to open and inspect them."
     ]

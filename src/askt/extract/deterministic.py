@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 
 from askt.classify.checkability import classify_intent
-from askt.intents import experiment
+from askt.intents import experiment, render_unit
 from askt.intents.zero_shot import NLI
 from askt.skill.models import Behavior, Intent, SkillPackage, SourceRef
 
@@ -132,10 +132,11 @@ def extract(
                 continue
             unit = report["units"][label["unit"]]
             span = report["text"][unit["span"]]
-            check, rule = classify_intent(unit["text"])
+            statement = render_unit(report, unit)
+            check, rule = classify_intent(statement)
             intent = Intent(
                 id=f"I{len(intents) + 1}",
-                statement=unit["text"],
+                statement=statement,
                 source=SourceRef(file=span["file"], line=span["line"]),
                 checkability=check,
                 classification_rule=rule,
