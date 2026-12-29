@@ -12,10 +12,8 @@ pytest.importorskip("en_core_web_sm")
 pytest.importorskip("tree_sitter_javascript")
 
 
-def focus(text):
-    return [
-        text[slice(*u["target"])] for u in segment({"text": text, "kind": "inline"})
-    ]
+def atomic(text):
+    return [u["text"] for u in segment({"text": text, "kind": "inline"})]
 
 
 @pytest.fixture
@@ -75,11 +73,14 @@ def test_bundle(skill):
         "Do not delete files.",
         "Notify the user.",
         "Validate invoices.",
-        "If records exist, fetch records and ⟦return JSON⟧.",
+        "If records exist, fetch records.",
+        "If records exist, return JSON.",
     ]:
         assert labels[text]
-    for text in ["Request failed.", "Export", "Invalid account"]:
-        assert not labels[text]
+    assert not labels["Request failed."]
+    # Structural headings and bare noun error fragments are filtered before labeling.
+    assert "Export" not in labels
+    assert "Invalid account" not in labels
     assert next(s for s in spans if s["text"].startswith("If records"))["line"] == 7
     assert experiment(classifier=classify, replay=result, start="units") == result
     assert experiment(classifier=classify, replay=result) == result
@@ -90,30 +91,74 @@ def test_bundle(skill):
     [
         (
             "If processing fails, retry and notify the user.",
-            ["retry", "notify the user"],
+            [
+                "If processing fails, retry.",
+                "If processing fails, notify the user.",
+            ],
         ),
         (
             "The agent must display an error and terminate the process.",
             [
-                "display an error",
-                "terminate the process",
+                "The agent must display an error.",
+                "The agent must terminate the process.",
             ],
         ),
         (
             "Save files and notify users when ready.",
-            ["Save files", "notify users"],
+            [
+                "Save files when ready.",
+                "Notify users when ready.",
+            ],
         ),
         ("Do not save files and folders.", ["Do not save files and folders."]),
         ("Return CSV or JSON.", ["Return CSV or JSON."]),
         ("Fetch reports. Send receipts.", ["Fetch reports.", "Send receipts."]),
         (
             "Download and summarize the transcript.",
-            ["Download", "summarize"],
+            [
+                "Download the transcript.",
+                "Summarize the transcript.",
+            ],
+        ),
+        (
+            "Watch YouTube URLs via CLI scripts and report download errors.",
+            [
+                "Watch YouTube URLs via CLI scripts.",
+                "Report download errors.",
+            ],
+        ),
+        (
+            "Download or fetch video metadata and write JSON output to stdout",
+            [
+                "Download or fetch video metadata",
+                "Write JSON output to stdout",
+            ],
+        ),
+        (
+            "If subtitles are unavailable, notify the user and do not invent a transcript.",
+            [
+                "If subtitles are unavailable, notify the user.",
+                "If subtitles are unavailable, do not invent a transcript.",
+            ],
+        ),
+        (
+            "Do not delete files and do not overwrite configs.",
+            [
+                "Do not delete files.",
+                "Do not overwrite configs.",
+            ],
+        ),
+        (
+            "The CLI validates input and the server sends notifications.",
+            [
+                "The CLI validates input.",
+                "The server sends notifications.",
+            ],
         ),
     ],
 )
 def test_units(text, expected):
-    assert focus(text) == expected
+    assert atomic(text) == expected
 
 
 @pytest.mark.parametrize(
@@ -224,13 +269,13 @@ def test_behaviors_without_parser(skill, monkeypatch):
 
 def test_usage_list_keeps_shared_condition():
     prefix = "Use when you need to "
-    assert focus(prefix + "create a chart, filter records, or export data.") == [
-        "create a chart",
-        "filter records",
-        "export data",
+    assert atomic(prefix + "create a chart, filter records, or export data.") == [
+        prefix + "create a chart.",
+        prefix + "filter records.",
+        prefix + "export data.",
     ]
     text = prefix + "return JSON or CSV."
-    assert focus(text) == [text]
+    assert atomic(text) == [text]
 
 
 def test_hub_download_and_labels(nli_fixture, monkeypatch):
@@ -294,36 +339,45 @@ def test_chat_override_and_invalid_reply(tmp_path, monkeypatch):
         (
             "Users can create invoices, send reminders, or export data.",
             [
-                "create invoices",
-                "send reminders",
-                "export data",
+                "Users can create invoices.",
+                "Users can send reminders.",
+                "Users can export data.",
             ],
         ),
         (
             "If offline, save and encrypt the report.",
-            ["save", "encrypt"],
+            [
+                "If offline, save the report.",
+                "If offline, encrypt the report.",
+            ],
         ),
         (
             "The tool reads files and writes reports.",
-            ["reads files", "writes reports"],
+            [
+                "The tool reads files.",
+                "The tool writes reports.",
+            ],
         ),
         ("Save images and audio files.", ["Save images and audio files."]),
         (
             "Use this tool to parse XML, convert images, and generate captions.",
             [
-                "parse XML",
-                "convert images",
-                "generate captions",
+                "Use this tool to parse XML.",
+                "Use this tool to convert images.",
+                "Use this tool to generate captions.",
             ],
         ),
         (
             "The agent must fetch and validate the data.",
-            ["fetch", "validate"],
+            [
+                "The agent must fetch the data.",
+                "The agent must validate the data.",
+            ],
         ),
     ],
 )
 def test_coordination(text, expected):
-    assert focus(text) == expected
+    assert atomic(text) == expected
 
 
 @pytest.mark.parametrize(
@@ -332,26 +386,47 @@ def test_coordination(text, expected):
         "Provide tools for scheduling, inventory, and order processing.",
         "The service tracks payments and refund requests.",
         "Monitor messages and spam reports.",
+        "Fetches transcripts from YouTube videos for summarization, Q&A, and content extraction.",
+        "Print version and exit",
     ],
 )
 def test_noun_enumeration_is_one_proposition(text):
-    assert focus(text) == [text]
+    assert atomic(text) == [text]
 
 
-def test_structural_context(tmp_path):
+def test_structural_context_filters_noise(tmp_path):
     (tmp_path / "config.json").write_text(
-        '{"requires":{"bins":["tool"]},"install":[{"kind":"apt","label":"Install tool"}]}'
+        json.dumps(
+            {
+                "name": "demo",
+                "version": "1.2.3",
+                "license": "MIT",
+                "requires": {"bins": ["tool"]},
+                "dependencies": {"spacy": "^3.8.0"},
+                "install": [{"kind": "apt", "label": "Install tool"}],
+            }
+        )
     )
     (tmp_path / "main.py").write_text(
-        '#!/usr/bin/python\nargs = ["--quiet", "en"]\nprint("Ready")'
+        '#!/usr/bin/python\n'
+        '# noqa: E501\n'
+        '# Copyright 2026 Example Corp.\n'
+        'import re\n'
+        'PAT = re.compile(r"^(?:must|shall)\\s+\\w+")\n'
+        'args = ["--quiet", "en"]\n'
+        'print("Ready")\n'
+        'print("Notify the user on failure.")\n'
     )
-    (tmp_path / "main.ts").write_text('const args = ["--verbose"]; console.log("Done")')
+    (tmp_path / "main.tsx").write_text(
+        '// eslint-disable-next-line no-console\n'
+        'const cls = <div className="flex items-center gap-2">Review report.</div>;\n'
+        'const args = ["--verbose"]; console.log("Done");\n'
+    )
     result = experiment(tmp_path, stop="units")
     assert {render_unit(result, u) for u in result["units"]} == {
-        "requires.bins.0 = tool",
         "Install tool",
-        "Ready",
-        "Done",
+        "Notify the user on failure.",
+        "Review report.",
     }
     assert next(r for r in result["text"] if r["text"] == "tool")["path"] == [
         "requires",
@@ -365,31 +440,45 @@ def test_structural_context(tmp_path):
 
 
 def test_purpose_list():
-    assert focus("Collect logs to enable analysis, auditing, and reporting.") == [
-        "Collect logs",
-        "analysis",
-        "auditing",
-        "reporting",
+    assert atomic("Collect logs to enable analysis, auditing, and reporting.") == [
+        "Collect logs to enable analysis.",
+        "Collect logs to enable auditing.",
+        "Collect logs to enable reporting.",
     ]
-    assert focus("Enable indexing, search, and export.") == [
-        "indexing",
-        "search",
-        "export",
+    assert atomic("Enable indexing, search, and export.") == [
+        "Enable indexing.",
+        "Enable search.",
+        "Enable export.",
     ]
 
 
 def test_extract_offsets_and_replay(tmp_path):
-    text = "Café. Save files or save files."
+    text = "Fetch café logs. Save files or export files."
     (tmp_path / "task.md").write_text(text)
     report = experiment(tmp_path, stop="units")
     assert report["text"][0]["text"] == text
     assert report["units"] == [
-        {"span": 0, "sentence": [0, 5], "target": [0, 5]},
-        {"span": 0, "sentence": [6, 31], "target": [6, 16]},
-        {"span": 0, "sentence": [6, 31], "target": [20, 30]},
+        {
+            "span": 0,
+            "sentence": [0, 16],
+            "target": [0, 16],
+            "text": "Fetch café logs.",
+        },
+        {
+            "span": 0,
+            "sentence": [17, 44],
+            "target": [17, 27],
+            "text": "Save files.",
+        },
+        {
+            "span": 0,
+            "sentence": [17, 44],
+            "target": [31, 43],
+            "text": "Export files.",
+        },
     ]
-    assert render_unit(report, report["units"][2]) == "Save files or ⟦save files⟧."
-    report["units"][2]["target"] = [0, 30]
+    assert render_unit(report, report["units"][2]) == "Export files."
+    report["units"][2]["target"] = [0, 43]
     with pytest.raises(ValueError, match="target offsets"):
         experiment(replay=report, classifier=classify)
 
@@ -400,18 +489,88 @@ def test_preserve_shared_context():
     assert len(units) == 2
     for unit in units:
         assert text[slice(*unit["sentence"])] == text
-    assert focus("Compare old and new records.") == ["Compare old and new records."]
+    assert [u["text"] for u in units] == [
+        "If offline, save the report.",
+        "If offline, encrypt the report.",
+    ]
+    assert atomic("Compare old and new records.") == ["Compare old and new records."]
 
 
 def test_shared_object_and_purpose_targets():
-    assert focus("Open and inspect the archive.") == ["Open", "inspect"]
-    assert focus("Use when you need to create a chart or filter records.") == [
-        "create a chart",
-        "filter records",
+    assert atomic("Open and inspect the archive.") == [
+        "Open the archive.",
+        "Inspect the archive.",
     ]
-    assert focus("If storage is full, return an error.") == [
+    assert atomic("Use when you need to create a chart or filter records.") == [
+        "Use when you need to create a chart.",
+        "Use when you need to filter records.",
+    ]
+    assert atomic("If storage is full, return an error.") == [
         "If storage is full, return an error."
     ]
-    assert focus("Save files when asked to open and inspect them.") == [
+    assert atomic("Save files when asked to open and inspect them.") == [
         "Save files when asked to open and inspect them."
     ]
+
+
+def test_markdown_noise_filtered_and_inline_normalized(tmp_path):
+    (tmp_path / "SKILL.md").write_text(
+        "---\n"
+        "name: demo-skill\n"
+        "version: 1.0.0\n"
+        "license: MIT\n"
+        "description: Watch URLs via CLI scripts and report download errors.\n"
+        "---\n\n"
+        "# Demo Skill\n\n"
+        "![CI](https://example.com/badge.svg)\n\n"
+        "## Table of contents\n\n"
+        "- [Usage](#usage)\n"
+        "- [Options](#options)\n\n"
+        "## Usage\n\n"
+        "```bash\n"
+        "pip install askt\n"
+        "askt extract ./demo-skill\n"
+        "```\n\n"
+        "| Flag | Command |\n"
+        "| --- | --- |\n"
+        "| Validate input | `askt extract` |\n\n"
+        "<!-- HTML comment noise -->\n\n"
+        "**Note:** Contrast the [actual fixture](../tests/SKILL.md) before exporting. "
+        'On a TTY, prompt "Continue now? [Y/n]" and save the result.\n',
+        encoding="utf8",
+    )
+    report = experiment(tmp_path, stop="units")
+    units = [render_unit(report, u) for u in report["units"]]
+    assert units == [
+        "Watch URLs via CLI scripts.",
+        "Report download errors.",
+        "Validate input",
+        "Note: Contrast the actual fixture before exporting.",
+        'On a TTY, prompt "Continue now? [Y/n]" and save the result.',
+    ]
+
+
+def test_fixture_skills_clean_candidates(youtube_skill, summarizer_skill):
+    yt = experiment(youtube_skill, stop="units")
+    yt_units = [render_unit(yt, u) for u in yt["units"]]
+    assert "YouTube Watcher" not in yt_units
+    assert "Requirements" not in yt_units
+    assert "Capabilities" not in yt_units
+    assert "YouTube URL" not in yt_units
+    assert "Optional output path" not in yt_units
+    assert "invalid URL" not in yt_units
+    assert "Watch YouTube URLs via CLI scripts." in yt_units
+    assert "Report download errors." in yt_units
+    assert "Download or fetch video metadata" in yt_units
+    assert "Write JSON output to stdout" in yt_units
+    assert "Exit non-zero when the URL is invalid" in yt_units
+    assert "Print stderr when the URL is invalid" in yt_units
+
+    sm = experiment(summarizer_skill, stop="units")
+    sm_units = [render_unit(sm, u) for u in sm["units"]]
+    assert "Text Summarizer" not in sm_units
+    assert "Capabilities" not in sm_units
+    assert "Notes" not in sm_units
+    assert "Summarize long documents." in sm_units
+    assert "Answer user questions in natural language." in sm_units
+

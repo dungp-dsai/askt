@@ -39,27 +39,32 @@ def validate(report, upto):
         if not isinstance(report.get(stage), list) or stage not in report["methods"]:
             raise ValueError(f"Missing {stage} checkpoint")
         for row in report[stage]:
-            if stage == "units" and isinstance(row, dict) and "text" not in row:
+            if not isinstance(row, dict):
+                raise ValueError(f"Invalid {stage} row")
+            if stage == "units":
                 index = row.get("span")
                 if type(index) is not int or not 0 <= index < len(report["text"]):
                     raise ValueError("Invalid span reference")
-                lo, hi = 0, len(report["text"][index]["text"])
-                for field in ("sentence", "target"):
-                    pair = row.get(field)
-                    if not (
-                        isinstance(pair, list)
-                        and len(pair) == 2
-                        and all(type(v) is int for v in pair)
-                        and lo <= pair[0] < pair[1] <= hi
-                    ):
-                        raise ValueError(f"Invalid {field} offsets")
-                    lo, hi = pair
+                has_offsets = "sentence" in row or "target" in row
+                if has_offsets:
+                    lo, hi = 0, len(report["text"][index]["text"])
+                    for field in ("sentence", "target"):
+                        pair = row.get(field)
+                        if not (
+                            isinstance(pair, list)
+                            and len(pair) == 2
+                            and all(type(v) is int for v in pair)
+                            and lo <= pair[0] < pair[1] <= hi
+                        ):
+                            raise ValueError(f"Invalid {field} offsets")
+                        lo, hi = pair
+                if "text" in row:
+                    if not isinstance(row["text"], str) or not row["text"].strip():
+                        raise ValueError("Invalid units row")
+                elif not has_offsets:
+                    raise ValueError("Invalid units row")
                 continue
-            if (
-                not isinstance(row, dict)
-                or not isinstance(row.get("text"), str)
-                or not row["text"].strip()
-            ):
+            if not isinstance(row.get("text"), str) or not row["text"].strip():
                 raise ValueError(f"Invalid {stage} row")
             if stage == "text":
                 if (
