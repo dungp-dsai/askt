@@ -23,7 +23,12 @@ classifiers = [
   "Programming Language :: Python :: 3.13",
   "Topic :: Software Development :: Testing",
 ]
-dependencies = []
+dependencies = [
+  "onnxruntime>=1.18,<2", "tokenizers>=0.20,<0.23", "huggingface-hub>=0.34,<1",
+  "tree-sitter>=0.25,<0.26", "tree-sitter-python>=0.25,<0.26",
+  "tree-sitter-javascript>=0.25,<0.26", "tree-sitter-typescript>=0.23.2,<0.24",
+  "markdown-it-py>=3,<5", "PyYAML>=6,<7", "spacy>=3.8.7,<3.9",
+]
 
 [project.scripts]
 askt = "askt.cli:main"
@@ -33,10 +38,11 @@ Homepage = "https://github.com/dungp-dsai/askt"
 Issues = "https://github.com/dungp-dsai/askt/issues"
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0"]
+transformers = ["transformers>=4.55,<5", "torch>=2.6"]
+dev = ["pytest>=8.0", "onnx>=1.16,<2"]
 
 [dependency-groups]
-dev = ["pytest>=8.0"]
+dev = ["pytest>=8.0", "onnx>=1.16,<2"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

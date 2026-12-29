@@ -84,10 +84,26 @@ def build_parser() -> argparse.ArgumentParser:
         "extract",
         help="Extract intents and behaviors from a skill package",
         description=(
-            "Deterministic by default. Use --llm for OpenAI-compatible enrichment. "
+            "Deterministic by default. Use --llm for OpenAI-compatible classification. "
             "Writes <skill>/.askt/extract.json unless -o is set."
         ),
     )
+    scope = extract.add_mutually_exclusive_group()
+    scope.add_argument(
+        "--intents-only",
+        dest="scope",
+        action="store_const",
+        const="intents",
+        help="Write intents.json without analyzing behaviors",
+    )
+    scope.add_argument(
+        "--behaviors-only",
+        dest="scope",
+        action="store_const",
+        const="behaviors",
+        help="Write behaviors.json without classifying intents",
+    )
+    extract.set_defaults(scope="full")
     extract.add_argument("skill", nargs="?", help="Path to skill directory")
     extract.add_argument(
         "-o",
@@ -155,6 +171,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     generate.set_defaults(handler="_generate")
 
+    for command in (extract, generate):
+        command.add_argument(
+            "--model",
+            help="Hugging Face NLI ID or local directory. With --llm, chat model name.",
+        )
     return parser
 
 
@@ -193,10 +214,16 @@ def _cmd_extract(args: argparse.Namespace) -> int:
     except SystemExit as exc:
         return int(exc.code) if isinstance(exc.code, int) else 2
 
+    if args.scope == "behaviors" and (args.model or engine_name == "llm"):
+        print(
+            "error: --behaviors-only cannot use a model",
+            file=sys.stderr,
+        )
+        return 2
     llm_config = None
     if engine_name == "llm" or args.llm:
         try:
-            llm_config = require_llm_config()
+            llm_config = require_llm_config(args.model)
         except ValueError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
@@ -205,6 +232,8 @@ def _cmd_extract(args: argparse.Namespace) -> int:
     try:
         payload, out = run_extract(
             args.skill,
+            scope=args.scope,
+            model=args.model,
             engine_name=engine_name,
             output=args.output,
             llm_config=llm_config,
@@ -238,7 +267,7 @@ def _cmd_generate(args: argparse.Namespace) -> int:
     use_llm_for_extract = bool(args.llm)
     if args.llm or engine_name == "llm":
         try:
-            llm_config = require_llm_config()
+            llm_config = require_llm_config(args.model)
         except ValueError as exc:
             print(f"error: {exc}", file=sys.stderr)
             return 1
@@ -255,6 +284,7 @@ def _cmd_generate(args: argparse.Namespace) -> int:
             extractor_name=extractor_name,
             output=args.output,
             refresh=args.refresh,
+            model=args.model,
             llm_config=llm_config,
             use_llm_for_extract=use_llm_for_extract,
         )

@@ -18,7 +18,9 @@ def emit_privacy_warning(*, privacy_ack: bool, stream: TextIO | None = None) -> 
     print(PRIVACY_WARNING, file=stream or sys.stderr)
 
 
-def print_extract_summary(payload: dict, artifact: str, stream: TextIO | None = None) -> None:
+def print_extract_summary(
+    payload: dict, artifact: str, stream: TextIO | None = None
+) -> None:
     out = stream or sys.stdout
     intents = payload.get("intents") or []
     behaviors = payload.get("behaviors") or []
@@ -29,22 +31,27 @@ def print_extract_summary(payload: dict, artifact: str, stream: TextIO | None = 
         f"  engine: {engine.get('name', '?')} v{engine.get('version', '?')}",
         file=out,
     )
-    print(f"  intents: {len(intents)}", file=out)
-    for intent in intents[:20]:
-        print(
-            f"    - {intent.get('id')}: {intent.get('statement')} "
-            f"[{intent.get('checkability')}]",
-            file=out,
-        )
-    print(f"  behaviors: {len(behaviors)}", file=out)
-    if behaviors:
-        print(f"  undeclared: {len(undeclared)}", file=out)
-    else:
-        print("  undeclared: no code scanned", file=out)
+    if "intents" in payload:
+        print(f"  intents: {len(intents)}", file=out)
+        for intent in intents[:20]:
+            print(
+                f"    - {intent.get('id')}: {intent.get('statement')} "
+                f"[{intent.get('checkability')}]",
+                file=out,
+            )
+    if "behaviors" in payload:
+        print(f"  behaviors: {len(behaviors)}", file=out)
+    if "undeclared" in payload:
+        if behaviors:
+            print(f"  undeclared: {len(undeclared)}", file=out)
+        else:
+            print("  undeclared: no code scanned", file=out)
     print(f"  artifact: {artifact}", file=out)
 
 
-def print_generate_summary(payload: dict, artifact: str, stream: TextIO | None = None) -> None:
+def print_generate_summary(
+    payload: dict, artifact: str, stream: TextIO | None = None
+) -> None:
     out = stream or sys.stdout
     counts = payload.get("counts") or {}
     engine = payload.get("engine") or {}

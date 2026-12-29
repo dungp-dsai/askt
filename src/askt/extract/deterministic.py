@@ -1,4 +1,4 @@
-"""Deterministic extract engine: SKILL.md intents + AST script behaviors."""
+"""Deterministic extract engine: bundle-wide intents + AST script behaviors."""
 
 from __future__ import annotations
 
@@ -7,101 +7,16 @@ import re
 from pathlib import Path
 
 from askt.classify.checkability import classify_intent
+from askt.intents import experiment, render_unit
+from askt.intents.zero_shot import NLI
 from askt.skill.models import Behavior, Intent, SkillPackage, SourceRef
 
 ENGINE_NAME = "deterministic"
-ENGINE_VERSION = "0.1.0"
+ENGINE_VERSION = "0.3.0"
 
 
 def _tokenize(text: str) -> set[str]:
     return {t for t in re.findall(r"[a-z0-9_]+", text.lower()) if len(t) > 2}
-
-
-def _extract_doc_intents(skill: SkillPackage) -> list[Intent]:
-    text = skill.skill_doc.read_text(encoding="utf-8")
-    relative = skill.skill_doc.relative_to(skill.path).as_posix()
-    intents: list[Intent] = []
-    idx = 1
-
-    # YAML-ish frontmatter description / name
-    fm = re.match(r"^---\n(.*?)\n---\n", text, flags=re.DOTALL)
-    body = text
-    if fm:
-        body = text[fm.end() :]
-        for key in ("description", "name"):
-            m = re.search(rf"^{key}:\s*[\"']?(.*?)[\"']?\s*$", fm.group(1), re.M)
-            if m and m.group(1).strip():
-                statement = m.group(1).strip()
-                checkability, rule = classify_intent(statement)
-                intents.append(
-                    Intent(
-                        id=f"I{idx}",
-                        statement=statement,
-                        source=SourceRef(file=relative, section="frontmatter"),
-                        checkability=checkability,
-                        classification_rule=rule,
-                    )
-                )
-                idx += 1
-
-    current_section = None
-    for line_no, line in enumerate(body.splitlines(), start=1):
-        heading = re.match(r"^(#{1,3})\s+(.+)$", line.strip())
-        if heading:
-            current_section = heading.group(2).strip()
-            # Treat Requirements / Behavior / Capabilities headings' following
-            # bullets as intents; also capture heading text if actionable.
-            continue
-
-        bullet = re.match(r"^[-*]\s+(.+)$", line.strip())
-        if bullet and current_section:
-            section_l = current_section.lower()
-            if any(
-                k in section_l
-                for k in (
-                    "requirement",
-                    "behavior",
-                    "capabilit",
-                    "intent",
-                    "what",
-                    "feature",
-                    "promise",
-                    "must",
-                )
-            ):
-                statement = bullet.group(1).strip()
-                checkability, rule = classify_intent(statement)
-                intents.append(
-                    Intent(
-                        id=f"I{idx}",
-                        statement=statement,
-                        source=SourceRef(
-                            file=relative, line=line_no, section=current_section
-                        ),
-                        checkability=checkability,
-                        classification_rule=rule,
-                    )
-                )
-                idx += 1
-
-    # If nothing found, use first non-empty paragraph as a weak intent
-    if not intents:
-        for line_no, line in enumerate(body.splitlines(), start=1):
-            stripped = line.strip()
-            if stripped and not stripped.startswith("#") and not stripped.startswith("---"):
-                checkability, rule = classify_intent(stripped)
-                intents.append(
-                    Intent(
-                        id="I1",
-                        statement=stripped[:240],
-                        source=SourceRef(file=relative, line=line_no),
-                        checkability=checkability,
-                        classification_rule=rule,
-                    )
-                )
-                break
-
-    return intents
 
 
 def _behavior_from_node(
@@ -192,15 +107,46 @@ def _undeclared(intents: list[Intent], behaviors: list[Behavior]) -> list[str]:
     return undeclared
 
 
-def extract(skill: SkillPackage) -> dict:
-    intents = _extract_doc_intents(skill)
-    behaviors = _extract_behaviors(skill)
-    undeclared = _undeclared(intents, behaviors) if behaviors else []
-    return {
+def extract(
+    skill: SkillPackage, *, scope="full", model=None, classifier=None, exclude=()
+) -> dict:
+    payload = {
         "engine": {"name": ENGINE_NAME, "version": ENGINE_VERSION},
         "mode": "deterministic",
+        "scope": scope,
         "skill": {"path": str(skill.path), "name": skill.path.name},
-        "intents": [i.to_dict() for i in intents],
-        "behaviors": [b.to_dict() for b in behaviors],
-        "undeclared": undeclared,
     }
+    if scope != "behaviors":
+        try:
+            report = experiment(
+                skill.path, classifier=classifier or NLI(model), exclude=exclude
+            )
+        except ImportError as exc:
+            raise ValueError(
+                f"{exc}. Install the English parser as described in README.md."
+            ) from exc
+        payload["intent_pipeline"] = report
+        intents = []
+        for label in report["labels"]:
+            if not label["intent"]:
+                continue
+            unit = report["units"][label["unit"]]
+            span = report["text"][unit["span"]]
+            statement = render_unit(report, unit)
+            check, rule = classify_intent(statement)
+            intent = Intent(
+                id=f"I{len(intents) + 1}",
+                statement=statement,
+                source=SourceRef(file=span["file"], line=span["line"]),
+                checkability=check,
+                classification_rule=rule,
+            )
+            intents.append(intent)
+            label["intent_id"] = intent.id
+        payload["intents"] = [i.to_dict() for i in intents]
+    if scope != "intents":
+        behaviors = _extract_behaviors(skill)
+        payload["behaviors"] = [b.to_dict() for b in behaviors]
+        if scope == "full":
+            payload["undeclared"] = _undeclared(intents, behaviors)
+    return payload

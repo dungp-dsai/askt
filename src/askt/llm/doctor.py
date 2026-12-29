@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from importlib.util import find_spec
 from typing import TextIO
 
 from askt.llm.config import (
@@ -35,7 +36,9 @@ def readiness_lines(cfg: LLMConfig | None = None) -> list[str]:
     lines = [
         "askt doctor — LLM / mode readiness",
         "",
-        "Deterministic extract/generate: available (no network required)",
+        "Deterministic extraction: English parser installed. Local NLI may download model files on first use."
+        if find_spec("en_core_web_sm")
+        else "Deterministic intent extraction requires en_core_web_sm (see README.md)",
     ]
     if cfg is None:
         missing = missing_fields()

@@ -18,12 +18,16 @@ class Extractor(Protocol):
     version: str
     requires_llm: bool
 
-    def extract(self, skill: SkillPackage, *, llm_config: object | None = None) -> dict: ...
+    def extract(
+        self, skill: SkillPackage, *, llm_config: object | None = None
+    ) -> dict: ...
 
 
 def run_extract(
     skill_path: str | Path,
     *,
+    scope: str = "full",
+    model: str | None = None,
     engine_name: str | None = None,
     output: Path | None = None,
     llm_config: object | None = None,
@@ -35,12 +39,33 @@ def run_extract(
             f"Extract engine {engine.name!r} requires LLM configuration "
             "(pass --llm with base URL, API key, and model configured)"
         )
-    payload = engine.extract(skill, llm_config=llm_config)
+    if scope not in {"full", "intents", "behaviors"}:
+        raise ValueError("Invalid extraction scope")
+    if scope == "behaviors" and (model or engine.requires_llm):
+        raise ValueError("Behavior analysis cannot use a model or LLM enrichment")
+    options = {}
+    if output and scope != "behaviors":
+        options["exclude"] = {
+            output.expanduser().resolve() / name
+            for name in (
+                "extract.json",
+                "generate.json",
+                "intents.json",
+                "behaviors.json",
+            )
+        }
+    if scope != "full":
+        options["scope"] = scope
+    if model and not engine.requires_llm:
+        options["model"] = model
+    payload = engine.extract(skill, llm_config=llm_config, **options)
     payload.setdefault("schema_version", SCHEMA_VERSION)
     payload.setdefault(
         "engine",
         {"name": engine.name, "version": engine.version},
     )
     out = extract_path(skill.path, output)
+    if scope != "full":
+        out = out.with_name(f"{scope}.json")
     write_extract(out, payload)
     return payload, out
