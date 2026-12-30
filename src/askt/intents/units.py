@@ -171,6 +171,40 @@ _SCOPE_BLOCKER_RE = re.compile(
 
 _SEMICOLON_RE = re.compile(r"\s*;\s*")
 
+_CONTINUATION_RE = re.compile(
+    r"^(?:"
+    r"otherwise|instead|therefore|thus|hence|consequently|accordingly|"
+    r"alternatively|furthermore|moreover|in\s+addition|in\s+that\s+case|"
+    r"in\s+such\s+cases?|if\s+so|if\s+not|for\s+this\s+reason|as\s+a\s+result|"
+    r"then"
+    r")(?:\s*,|\s+\S)",
+    re.IGNORECASE,
+)
+
+_DUMMY_IT_RE = re.compile(
+    r"^it\s+(?:is|was|may\s+be|might\s+be|must\s+be|should\s+be|would\s+be|"
+    r"can\s+be)\s+(?:not\s+)?(?:\S+\s+){1,3}(?:to\s+\w|that\s+\w)",
+    re.IGNORECASE,
+)
+
+_DIAGNOSTIC_LEAD_RE = re.compile(
+    r"^(?:error|warning|warn|fatal|failed|failure)\s*:",
+    re.IGNORECASE,
+)
+
+_ANAPHORIC_PRONOUNS = frozenset(
+    {"it", "its", "itself", "they", "them", "their", "theirs", "themselves"}
+)
+
+_DEMONSTRATIVES = frozenset({"this", "that", "these", "those"})
+
+_SELF_REFERENTIAL_HEADS = frozenset(
+    {"skill", "agent", "assistant", "repository", "repo", "project", "document", "guide", "section"}
+)
+
+_MAX_COALESCED_SENTS = 3
+_MAX_COALESCED_CHARS = 400
+
 
 @lru_cache(maxsize=1)
 def parser():
@@ -314,21 +348,21 @@ def _has_clause_predicate(sentence: str) -> bool:
         if t.i + 1 < len(doc) and doc[t.i + 1].text == "-":
             continue
         return True
-    # Imperative recovery for short commands misparsed as noun phrases
-    # (e.g. "Fetch YouTube metadata", "Install tool", "Exit non-zero").
-    first = doc[0]
-    if (
-        len(doc) >= 2
-        and first.is_alpha
-        and not first.is_upper
-        and doc[1].text != "-"
-    ):
+    # Imperative / capability recovery for short commands misparsed as noun phrases
+    # (e.g. "Fetch YouTube metadata", "Install tool", "Error: ... Set API_KEY.").
+    for sent in doc.sents:
+        if len(sent) < 2:
+            continue
+        first = sent[0]
+        if not (first.is_alpha and not first.is_upper and sent[1].text != "-"):
+            continue
         lower = first.lower_
         if lower in COMMANDS:
             return True
+        sent_text = sent.text.strip()
         if first.lemma_.lower() in COMMANDS and first.tag_ == "NNS":
             trial = parser()(
-                "This skill " + core_no_label[:1].lower() + core_no_label[1:]
+                "This skill " + sent_text[:1].lower() + sent_text[1:]
             )
             if len(trial) >= 4 and trial[2].tag_ == "VBZ" and any(
                 t.dep_ in {"dobj", "pobj", "acomp", "advmod", "xcomp", "ccomp"}
@@ -339,7 +373,7 @@ def _has_clause_predicate(sentence: str) -> bool:
             first.tag_ not in {"DT", "PRP", "PRP$", "IN", "CC", "JJ", "JJR", "JJS", "NNS"}
             and lower in verb_lemmas()
         ):
-            trial = parser()("You must " + core_no_label[:1].lower() + core_no_label[1:])
+            trial = parser()("You must " + sent_text[:1].lower() + sent_text[1:])
             if len(trial) >= 4 and trial[2].tag_ == "VB" and any(
                 t.dep_ in {"dobj", "pobj", "acomp", "advmod", "xcomp", "ccomp"}
                 for t in trial[3:]
@@ -654,6 +688,7 @@ def _split_sentences(
                 refined.append((a, b))
 
         # Split semicolon-separated independent clauses when both sides have predicates.
+        seg_spans: list[tuple[int, int, str]] = []
         for a, b in refined:
             text = clean[a:b]
             if ";" in text:
@@ -679,10 +714,97 @@ def _split_sentences(
                                     piece = _capitalize_clause(piece)
                                 if end_punct and piece[-1:] not in ".!?":
                                     piece += end_punct
-                                spans.append((a + sa + l_ws, a + sb - r_ws, piece))
+                                seg_spans.append((a + sa + l_ws, a + sb - r_ws, piece))
                         continue
-            spans.append((a, b, text))
+            seg_spans.append((a, b, text))
+        spans.extend(_coalesce_sentences(clean, seg_spans))
     return spans
+
+
+def _needs_prior_context(sentence: str, prev_sentence: str) -> bool:
+    """Return True when ``sentence`` depends on ``prev_sentence`` to stand alone.
+
+    Detects (1) discourse continuation cues ('Otherwise', 'Instead', 'Then'),
+    (2) diagnostic lead-in + short remediation ('Error: ... Please install ...'),
+    and (3) unbound referential 3rd-person pronouns or demonstratives
+    ('it', 'they', 'them', 'this', 'that', etc.) with no intra-sentence antecedent.
+    """
+    stripped = sentence.strip()
+    if not stripped:
+        return False
+    if _CONTINUATION_RE.match(stripped):
+        return True
+    if _DIAGNOSTIC_LEAD_RE.match(prev_sentence.strip()) and len(stripped.split()) <= 15:
+        return True
+
+    doc = parser()(stripped)
+    if not doc:
+        return False
+
+    has_preceding_nominal = False
+    dummy_it = bool(_DUMMY_IT_RE.match(stripped))
+    prev_lemmas: set[str] | None = None
+
+    for tok in doc:
+        low = tok.lower_
+        if low in _ANAPHORIC_PRONOUNS and tok.pos_ == "PRON":
+            if tok.dep_ == "expl":
+                continue
+            if dummy_it and tok.i == 0 and low == "it":
+                continue
+            if not has_preceding_nominal:
+                return True
+        elif low in _DEMONSTRATIVES:
+            # Bare demonstrative pronoun ("Do not do that.", "This requires ...").
+            if tok.pos_ == "PRON" and tok.tag_ == "DT" and tok.dep_ != "mark":
+                if not has_preceding_nominal:
+                    return True
+            # Demonstrative determiner ("This flag...", "Do not edit this file.").
+            elif tok.pos_ == "DET" and tok.dep_ == "det":
+                head_lemma = tok.head.lemma_.lower()
+                if head_lemma not in _SELF_REFERENTIAL_HEADS:
+                    if tok.i == 0:
+                        return True
+                    if not has_preceding_nominal:
+                        if prev_lemmas is None:
+                            prev_lemmas = {
+                                t.lemma_.lower()
+                                for t in parser()(prev_sentence)
+                                if t.pos_ in {"NOUN", "PROPN"}
+                            }
+                        if head_lemma in prev_lemmas:
+                            return True
+
+        # Track genuine intra-sentence nominal antecedents (ignoring imperative
+        # verbs at index 0 that small models sometimes mistag as PROPN/NOUN).
+        if tok.pos_ in {"NOUN", "PROPN"} and not (
+            tok.i == 0 and low in COMMANDS
+        ):
+            has_preceding_nominal = True
+    return False
+
+
+def _coalesce_sentences(
+    clean: str, seg_spans: list[tuple[int, int, str]]
+) -> list[tuple[int, int, str]]:
+    """Coalesce adjacent anaphoric or discourse-dependent sentences within a block."""
+    if len(seg_spans) <= 1:
+        return seg_spans
+    groups: list[list] = []
+    for a, b, text in seg_spans:
+        if groups:
+            prev_a, _, prev_text, count = groups[-1]
+            if (
+                count < _MAX_COALESCED_SENTS
+                and (b - prev_a) <= _MAX_COALESCED_CHARS
+                and _needs_prior_context(text, prev_text)
+            ):
+                groups[-1][1] = b
+                groups[-1][2] = clean[prev_a:b].strip()
+                groups[-1][3] = count + 1
+                continue
+        groups.append([a, b, text, 1])
+    return [(a, b, text) for a, b, text, _ in groups]
 
 
 def _ranges(text: str, boundaries: list[re.Match]) -> list[tuple[int, int]]:
@@ -983,6 +1105,9 @@ def _decompose_atomic(sentence: str) -> list[tuple[int, int, str]]:
     if core and core[-1] in ".!":
         end_punct = core[-1]
         core = core[:-1].rstrip()
+    # Keep multi-sentence coalesced context units intact.
+    if re.search(r"[.!?;]\s+\S", core):
+        return whole
 
     lead, body, tail = split_guard(core)
     # Keep usage-trigger framing intact: "Use when you need to A, B, or C".
