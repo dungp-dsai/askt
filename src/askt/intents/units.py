@@ -1,18 +1,18 @@
-"""Sentence-level atomic proposition chunking for intent extraction.
+"""Sentence-level chunking with anaphora coalescing for intent extraction.
 
-Pipeline grounded in requirements demarcation and clause-based decomposition:
-1. Structural & technical noise filtering (Abualhaija et al., EMSE 2020):
-   exclude headings, code blocks, HTML blocks, table headers, metadata scalars,
-   linter/license comments, regexes, paths/URLs, and non-prose literals while
-   retaining them in the Stage 1 inventory.
+Pipeline grounded in requirements demarcation (Abualhaija et al., EMSE 2020)
+and decontextualized sentence units (Choi et al., TACL 2021):
+1. Structural & technical noise filtering: exclude headings, code blocks, HTML
+   blocks, table headers, metadata scalars, linter/license comments, regexes,
+   paths/URLs, and non-prose literals while retaining them in Stage 1 inventory.
 2. Markdown inline normalization with raw-offset mapping so emphasis, inline
    code, and links do not fragment sentence boundaries or confuse parsing.
-3. Sentence segmentation with technical-dot protection and semicolon clause
-   splitting, gated by a ClausIE-style predicate check to drop bare fragments.
-4. Atomic proposition decomposition (ClausIE, DisSim, MinIE, EARS, Dense X):
-   split coordinated independent clauses and verbal predicates while carrying
-   shared guards, subjects/modals, infinitive frames, shared objects, and
-   polarity into self-contained sentence-level candidates with source offsets.
+3. Faithful sentence segmentation with abbreviation, technical-dot, inline-code,
+   and quote protection — never splitting or rewriting inside a sentence.
+4. Anaphora and discourse coalescing: keep adjacent sentences in the same block
+   together when a follow-up depends on prior context (unbound 3rd-person
+   pronouns/demonstratives with Binding Principle B, discourse cues, or
+   diagnostic + remediation pairs), gated by a ClausIE-style predicate check.
 """
 
 from __future__ import annotations
@@ -36,12 +36,6 @@ save scan schedule search select send serve set show skip sleep sort split
 start stop store stream submit summarize support sync tag terminate test
 throttle track transform translate trigger trim truncate update upload use
 validate verify wait warn watch write""".split()
-)
-
-# Intransitive verbs that do not borrow a following clause's direct object.
-_INTRANSITIVE = frozenset(
-    """abort continue exit fail halt pause proceed quit resume retry return
-sleep stop succeed wait""".split()
 )
 
 # Non-prose structural block kinds kept in the inventory only.
@@ -154,22 +148,6 @@ _TRAILING_GUARD_RE = re.compile(
     r"\s+(?:if|when|whenever|unless|while|after|before|once)\s+.+$",
     re.IGNORECASE,
 )
-
-_BOUNDARY = re.compile(r",\s+(?:(?:and|or)\s+)?|\s+(?:and|or)\s+", re.IGNORECASE)
-
-_NEG_PREFIX_RE = re.compile(
-    r"^(?:(?:do|does|did)\s+not|don't|doesn't|didn't|never|"
-    r"(?:must|should|shall|may|can|will)\s+not|"
-    r"(?:mustn't|shouldn't|cannot|can't|won't))\s+",
-    re.IGNORECASE,
-)
-
-_SCOPE_BLOCKER_RE = re.compile(
-    r"\b(?:nor|except|without|either|neither)\b",
-    re.IGNORECASE,
-)
-
-_SEMICOLON_RE = re.compile(r"\s*;\s*")
 
 _CONTINUATION_RE = re.compile(
     r"^(?:"
@@ -687,36 +665,7 @@ def _split_sentences(
             else:
                 refined.append((a, b))
 
-        # Split semicolon-separated independent clauses when both sides have predicates.
-        seg_spans: list[tuple[int, int, str]] = []
-        for a, b in refined:
-            text = clean[a:b]
-            if ";" in text:
-                parts = [
-                    m
-                    for m in _SEMICOLON_RE.finditer(text)
-                    if not _inside_ranges(a + m.start(), protected)
-                ]
-                if parts:
-                    sub_ranges = _ranges(text, parts)
-                    if all(
-                        _is_prose_like(text[sa:sb]) and _has_clause_predicate(text[sa:sb])
-                        for sa, sb in sub_ranges
-                    ):
-                        end_punct = text[-1] if text[-1:] in ".!" else ""
-                        for idx, (sa, sb) in enumerate(sub_ranges):
-                            chunk = text[sa:sb]
-                            l_ws = len(chunk) - len(chunk.lstrip())
-                            r_ws = len(chunk) - len(chunk.rstrip())
-                            if sa + l_ws < sb - r_ws:
-                                piece = chunk.strip()
-                                if idx > 0:
-                                    piece = _capitalize_clause(piece)
-                                if end_punct and piece[-1:] not in ".!?":
-                                    piece += end_punct
-                                seg_spans.append((a + sa + l_ws, a + sb - r_ws, piece))
-                        continue
-            seg_spans.append((a, b, text))
+        seg_spans = [(a, b, clean[a:b]) for a, b in refined]
         spans.extend(_coalesce_sentences(clean, seg_spans))
     return spans
 
@@ -761,9 +710,10 @@ def _needs_prior_context(sentence: str, prev_sentence: str) -> bool:
     def has_valid_antecedent(tok) -> bool:
         if not preceding_nominals:
             return False
-        # Binding Principle B: a non-reflexive object/oblique pronoun ('it', 'them')
-        # cannot corefer with the subject of its own clause ("The agent summarizes it").
-        if tok.lower_ in {"it", "them"} and tok.dep_ in {
+        # Binding Principle B: a non-reflexive object/oblique pronoun ('it', 'them',
+        # 'this', 'that', etc.) cannot corefer with the subject of its own clause
+        # ("The agent summarizes it.", "The agent must not skip that.").
+        if tok.lower_ in ({"it", "them"} | _DEMONSTRATIVES) and tok.dep_ in {
             "dobj",
             "iobj",
             "pobj",
@@ -793,7 +743,7 @@ def _needs_prior_context(sentence: str, prev_sentence: str) -> bool:
         elif low in _DEMONSTRATIVES:
             # Bare demonstrative pronoun ("Do not do that.", "This requires ...").
             if tok.pos_ == "PRON" and tok.tag_ == "DT" and tok.dep_ != "mark":
-                if not preceding_nominals:
+                if not has_valid_antecedent(tok):
                     return True
             # Demonstrative determiner ("This flag...", "Do not edit this file.").
             elif tok.pos_ == "DET" and tok.dep_ == "det":
@@ -843,372 +793,6 @@ def _coalesce_sentences(
     return [(a, b, text) for a, b, text, _ in groups]
 
 
-def _ranges(text: str, boundaries: list[re.Match]) -> list[tuple[int, int]]:
-    starts = [0, *(m.end() for m in boundaries)]
-    ends = [*(m.start() for m in boundaries), len(text)]
-    return list(zip(starts, ends, strict=True))
-
-
-def _capitalize_clause(text: str) -> str:
-    if not text:
-        return text
-    if text[0].islower():
-        # Preserve camelCase identifiers like "iOS" or "eBay".
-        if len(text) >= 2 and text[1].isupper():
-            return text
-        return text[0].upper() + text[1:]
-    return text
-
-
-def _has_independent_subject(phrase: str) -> bool:
-    """Return True when ``phrase`` is a full finite clause with its own subject."""
-    doc = parser()(_capitalize_clause(phrase.strip()) + ".")
-    if len(doc) < 2:
-        return False
-    root = next((t for t in doc if t.dep_ == "ROOT"), None)
-    if root is None:
-        return False
-    if root.pos_ not in {"VERB", "AUX"} or root.tag_ in {"VB", "VBG"}:
-        return False
-    return any(
-        c.dep_ in {"nsubj", "nsubjpass", "expl"} and c.i < root.i
-        for c in root.children
-    )
-
-
-def _predicate(
-    phrase: str,
-    *,
-    initial: bool = False,
-    expected_tag: str | None = None,
-) -> tuple[int, str, bool, bool] | None:
-    """Return ``(offset, tag, has_obj, is_negated)`` for a verbal predicate."""
-    stripped = phrase.strip()
-    if not stripped:
-        return None
-    neg_match = _NEG_PREFIX_RE.match(stripped)
-    if neg_match:
-        rest = stripped[neg_match.end() :]
-        inner = _predicate(rest, initial=False)
-        if inner is not None and inner[0] == 0:
-            return 0, inner[1], inner[2], True
-        if not initial:
-            return None
-
-    doc = parser()(stripped)
-    if not doc:
-        return None
-
-    verbs = [
-        t
-        for t in doc
-        if t.pos_ == "VERB" and t.dep_ in {"ROOT", "xcomp", "advcl", "ccomp", "relcl"}
-    ]
-    if initial and verbs:
-        infinitives = [v for v in verbs if v.i and doc[v.i - 1].tag_ == "TO"]
-        verb = infinitives[-1] if infinitives else verbs[0]
-        if verb.i and doc[0].lower_ in COMMANDS and not infinitives:
-            verb = doc[0]
-        is_neg = any(c.dep_ == "neg" for c in verb.children) or bool(neg_match)
-        has_obj = any(t.dep_ in {"dobj", "attr", "acomp"} for t in doc[verb.i + 1 :])
-        return verb.idx, verb.tag_, has_obj, is_neg
-
-    # Enforce inflection compatibility for non-initial coordinated predicates:
-    # e.g. "reads files and writes reports" (VBZ+VBZ) vs "tracks payments and refund requests" (VBZ+NN).
-    if not initial and expected_tag == "VBZ":
-        if doc[0].tag_ == "VBZ" and doc[0].pos_ == "VERB":
-            has_obj = any(t.dep_ in {"dobj", "attr", "acomp"} for t in doc[1:])
-            return 0, "VBZ", has_obj, False
-        return None
-    if not initial and expected_tag == "VBD":
-        if doc[0].tag_ == "VBD" and doc[0].pos_ == "VERB":
-            has_obj = any(t.dep_ in {"dobj", "attr", "acomp"} for t in doc[1:])
-            return 0, "VBD", has_obj, False
-        return None
-
-    if doc[0].pos_ == "VERB" and doc[0].tag_ not in {"VBN", "VBG"}:
-        verb = doc[0]
-    elif doc[0].lower_ in COMMANDS:
-        verb = doc[0]
-    else:
-        if not initial and doc[0].lower_ not in verb_lemmas():
-            return None
-        if (
-            not doc[0].is_alpha
-            or doc[0].is_upper
-            or len(doc) < 2
-            or doc[0].tag_ in {"DT", "PRP", "PRP$", "IN", "CC", "NNS", "JJ"}
-        ):
-            return None
-        trial = parser()("You must " + stripped[:1].lower() + stripped[1:])
-        if len(trial) < 4 or trial[2].tag_ != "VB" or not any(
-            t.dep_ == "dobj" for t in trial[3:]
-        ):
-            return None
-        verb = doc[0]
-    is_neg = any(c.dep_ == "neg" for c in verb.children) or bool(neg_match)
-    has_obj = any(t.dep_ in {"dobj", "attr", "acomp"} for t in doc[verb.i + 1 :])
-    tag = "VB" if verb.lower_ in COMMANDS and verb.tag_ not in {"VBZ", "VBD"} else verb.tag_
-    return verb.idx, tag, has_obj, is_neg
-
-
-def _split_purposes(body: str) -> tuple[str, list[tuple[int, int, str]]] | None:
-    """Distribute explicit enabling purpose lists: 'X to enable A, B, and C'."""
-    match = re.fullmatch(
-        r"((?:.+?\s+to\s+)?(?:enable|support|allow|facilitate)\s+)(.+)",
-        body,
-        re.IGNORECASE,
-    )
-    if not match:
-        return None
-    if re.search(r"\b(?:not|never|no|without|only|unless|if)\b|n't\b", body, re.I):
-        return None
-    prefix, goals = match[1], match[2]
-    boundaries = list(_BOUNDARY.finditer(goals))
-    if not boundaries:
-        return None
-    items = _ranges(goals, boundaries)
-    if len(items) < 2 or not all(
-        re.fullmatch(r"[\w -]+", goals[a:b]) for a, b in items
-    ):
-        return None
-    if any(t.pos_ in {"VERB", "AUX"} and t.tag_ != "VBG" for t in parser()(goals)):
-        return None
-    base = match.start(2)
-    return prefix, [(base + a, base + b, goals[a:b].strip()) for a, b in items]
-
-
-def _extract_shared_object(clause: str) -> str | None:
-    """Extract the object/complement tail of a single-verb clause like 'summarize the transcript'."""
-    parts = clause.strip().split(None, 1)
-    if len(parts) < 2:
-        return None
-    return parts[1].strip()
-
-
-def _split_coordinated(
-    body: str, *, lead: str = ""
-) -> list[tuple[int, int, str, bool]] | None:
-    """Decompose coordinated clauses/predicates in ``body``.
-
-    Returns a list of ``(target_start, target_end, reconstructed_clause, inherit_prefix)``
-    tuples or ``None`` if ``body`` should stay a single atomic proposition.
-    """
-    boundaries = list(_BOUNDARY.finditer(body))
-    if not boundaries or len(boundaries) > 32:
-        return None
-    ranges = _ranges(body, boundaries)
-    if any(not body[a:b].strip() for a, b in ranges):
-        return None
-
-    doc = parser()(body)
-    first_slice = body[: ranges[0][1]]
-    first = _predicate(first_slice, initial=True)
-    # Handle single-word imperatives like "Download" before "and summarize...".
-    if first is None and len(first_slice.split()) == 1:
-        tok0 = doc[0]
-        if tok0.pos_ == "VERB" or tok0.lower_ in COMMANDS:
-            first = (tok0.idx, "VB", False, False)
-    if first is None:
-        return None
-
-    pred_offset, pred_tag, first_has_obj, first_is_neg = first
-    prefix = body[:pred_offset]
-
-    # Guard against noun compounds misread as imperatives in isolation
-    # (e.g. "Monitor messages and spam reports", "The service tracks payments and refund requests").
-    nominal_starts = {
-        t.idx
-        for t in doc
-        if len(boundaries) == 1
-        and t.pos_ != "VERB"
-        and t.lower_ not in COMMANDS
-        and (
-            (
-                t.dep_ == "compound"
-                and t.head.dep_ == "conj"
-                and t.head.pos_ in {"NOUN", "PROPN"}
-            )
-            or (t.dep_ == "conj" and t.pos_ == "NOUN" and t.head.tag_ == "VBZ")
-        )
-    }
-
-    # Each entry: [start, end, text, has_obj, is_neg, inherit_prefix, join_to_prev]
-    clauses: list[list] = [
-        [
-            pred_offset,
-            ranges[0][1],
-            body[pred_offset : ranges[0][1]].strip(),
-            first_has_obj,
-            first_is_neg,
-            True,
-            "",
-        ]
-    ]
-
-    for boundary, (a, b) in zip(boundaries, ranges[1:], strict=True):
-        piece = body[a:b].strip()
-        joiner = boundary.group()
-        is_or = bool(re.search(r"\bor\b", joiner, re.IGNORECASE))
-
-        # Check independent full clause with its own subject first.
-        if (
-            pred_tag in {"VBZ", "VBP", "VBD", "MD"}
-            and not first_is_neg
-            and not is_or
-            and _has_independent_subject(piece)
-        ):
-            clauses.append([a, b, piece, True, False, False, joiner])
-            continue
-
-        pred = (
-            None
-            if a in nominal_starts
-            else _predicate(piece, initial=False, expected_tag=pred_tag)
-        )
-        if pred is None:
-            # A noun enumeration with commas must not partially split.
-            if len(boundaries) > 1 and joiner.startswith(","):
-                return None
-            # Noun/object coordination merges back into the current clause.
-            clauses[-1][1] = b
-            clauses[-1][2] = body[clauses[-1][0] : b].strip()
-            clauses[-1][3] = True
-            continue
-
-        _, _, piece_has_obj, piece_is_neg = pred
-
-        # MinIE negation scope safety: if the first clause is negated, only
-        # split when the coordinated clause carries its own explicit negation.
-        if first_is_neg and not piece_is_neg:
-            return None
-
-        # Merge alternative bare verbs sharing an object with "or"
-        # (e.g. "Download or fetch video metadata").
-        prev_words = clauses[-1][2].split()
-        if (
-            is_or
-            and len(prev_words) == 1
-            and prev_words[0].lower() not in _INTRANSITIVE
-        ):
-            clauses[-1][1] = b
-            clauses[-1][2] = body[clauses[-1][0] : b].strip()
-            clauses[-1][3] = piece_has_obj
-            continue
-
-        clauses.append([a, b, piece, piece_has_obj, piece_is_neg, True, joiner])
-
-    if len(clauses) <= 1:
-        return None
-
-    # Propagate a shared trailing direct object backward across bare
-    # "and"-coordinated transitive verbs (e.g. "Download and summarize the transcript").
-    for i in range(len(clauses) - 2, -1, -1):
-        words = clauses[i][2].split()
-        if (
-            len(words) == 1
-            and words[0].lower() not in _INTRANSITIVE
-            and not clauses[i][3]
-            and clauses[i + 1][3]
-            and not re.search(r"\bor\b", clauses[i + 1][6], re.IGNORECASE)
-        ):
-            shared_obj = _extract_shared_object(clauses[i + 1][2])
-            if shared_obj:
-                clauses[i][2] = f"{clauses[i][2]} {shared_obj}"
-                clauses[i][3] = True
-
-    # Self-containedness invariant: never sever a coordinated clause whose
-    # standalone form depends anaphorically on the preceding clause
-    # (e.g. "Read the output and summarize it for the user.").
-    coalesced: list[list] = [clauses[0]]
-    for clause in clauses[1:]:
-        prev = coalesced[-1]
-        prev_full = lead + ((prefix + prev[2]) if prev[5] else prev[2])
-        curr_check = lead + clause[2]
-        if _needs_prior_context(curr_check, prev_full):
-            # Avoid producing awkward comma-spliced fragments from 3+ item lists.
-            if clause[6].strip() == ",":
-                return None
-            prev[1] = clause[1]
-            prev[2] = body[prev[0] : clause[1]].strip()
-            prev[3] = True
-            continue
-        coalesced.append(clause)
-
-    if len(coalesced) <= 1:
-        return None
-
-    results: list[tuple[int, int, str, bool]] = []
-    for start, end, text, _, _, inherit_prefix, _ in coalesced:
-        reconstructed = (prefix + text) if inherit_prefix else text
-        results.append((start, end, reconstructed.strip(), inherit_prefix))
-    return results
-
-
-def _decompose_atomic(sentence: str) -> list[tuple[int, int, str]]:
-    """Decompose a single clean sentence into atomic sentence-level propositions.
-
-    Returns ``(target_start, target_end, atomic_sentence_text)`` relative to
-    ``sentence``.
-    """
-    whole = [(0, len(sentence), sentence)]
-    if sentence.endswith("?"):
-        return whole
-    if not re.search(r"\b(?:and|or)\b", sentence, re.IGNORECASE):
-        return whole
-    if _SCOPE_BLOCKER_RE.search(sentence):
-        return whole
-
-    end_punct = ""
-    core = sentence
-    if core and core[-1] in ".!":
-        end_punct = core[-1]
-        core = core[:-1].rstrip()
-    # Keep multi-sentence coalesced context units intact.
-    if re.search(r"[.!?;]\s+\S", core):
-        return whole
-
-    lead, body, tail = split_guard(core)
-    # Keep usage-trigger framing intact: "Use when you need to A, B, or C".
-    if (
-        tail
-        and body.lower() == "use"
-        and re.search(r"\bto\s+\w+.*\b(?:and|or)\b", tail, re.IGNORECASE)
-    ):
-        body = body + tail
-        tail = ""
-    body_stripped = body.rstrip()
-    if any(ch in body_stripped for ch in '`"()[]'):
-        return whole
-
-    # 1. Explicit enabling purpose list ("Collect logs to enable A, B, and C").
-    purposes = _split_purposes(body_stripped)
-    if purposes is not None:
-        prefix, items = purposes
-        out: list[tuple[int, int, str]] = []
-        for a, b, item_text in items:
-            full = f"{lead}{prefix}{item_text}{tail}{end_punct}"
-            out.append((len(lead) + a, len(lead) + b, _capitalize_clause(full)))
-        return out
-
-    # 2. Coordinated independent clauses & verbal predicates.
-    clauses = _split_coordinated(body_stripped, lead=lead)
-    if not clauses:
-        return whole
-
-    out = []
-    for a, b, clause_text, _ in clauses:
-        if lead:
-            full = f"{lead}{clause_text}{tail}{end_punct}"
-        else:
-            full = f"{_capitalize_clause(clause_text)}{tail}{end_punct}"
-        out.append((len(lead) + a, len(lead) + b, full))
-    # Never emit single-word fragments (e.g. "Exit" from "Print version and exit").
-    if not all(_is_prose_like(text) for _, _, text in out):
-        return whole
-    return out
-
-
 def sentences(span: dict):
     """Yield ``(start, end)`` sentence offsets in ``span['text']`` for candidates."""
     value = span["text"]
@@ -1240,7 +824,7 @@ def _normalized_blocks(
 
 
 def segment(span: dict):
-    """Segment a Stage 1 text span into clean atomic sentence-level intent candidates."""
+    """Segment a Stage 1 text span into clean sentence-level intent candidates."""
     value = span["text"]
     if len(value) > 10000:
         raise ValueError(
@@ -1253,19 +837,12 @@ def segment(span: dict):
         for s_start, s_end, sent_text in _split_sentences(clean, code_ranges):
             if not _is_prose_like(sent_text) or not _has_clause_predicate(sent_text):
                 continue
-            raw_s_start, raw_s_end = _map_slice(char_map, s_start, s_end, raw_len)
-            for t_start, t_end, atomic_text in _decompose_atomic(sent_text):
-                raw_t_start, raw_t_end = _map_slice(
-                    char_map, s_start + t_start, s_start + t_end, raw_len
-                )
-                # Ensure target offsets stay nested within sentence offsets.
-                raw_t_start = max(raw_s_start, min(raw_t_start, raw_s_end - 1))
-                raw_t_end = max(raw_t_start + 1, min(raw_t_end, raw_s_end))
-                yield {
-                    "sentence": [raw_s_start, raw_s_end],
-                    "target": [raw_t_start, raw_t_end],
-                    "text": atomic_text,
-                }
+            raw_start, raw_end = _map_slice(char_map, s_start, s_end, raw_len)
+            yield {
+                "sentence": [raw_start, raw_end],
+                "target": [raw_start, raw_end],
+                "text": sent_text,
+            }
 
 
 _QUOTE_DASH_TABLE = str.maketrans(
@@ -1315,4 +892,4 @@ def render_unit(report: dict, unit: dict) -> str:
     return text[start:end]
 
 
-segment.version = 5
+segment.version = 6

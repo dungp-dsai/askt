@@ -73,8 +73,7 @@ def test_bundle(skill):
         "Do not delete files.",
         "Notify the user.",
         "Validate invoices.",
-        "If records exist, fetch records.",
-        "If records exist, return JSON.",
+        "If records exist, fetch records and return JSON.",
     ]:
         assert labels[text]
     assert not labels["Request failed."]
@@ -91,69 +90,48 @@ def test_bundle(skill):
     [
         (
             "If processing fails, retry and notify the user.",
-            [
-                "If processing fails, retry.",
-                "If processing fails, notify the user.",
-            ],
+            ["If processing fails, retry and notify the user."],
         ),
         (
             "The agent must display an error and terminate the process.",
-            [
-                "The agent must display an error.",
-                "The agent must terminate the process.",
-            ],
+            ["The agent must display an error and terminate the process."],
         ),
         (
             "Save files and notify users when ready.",
-            [
-                "Save files when ready.",
-                "Notify users when ready.",
-            ],
+            ["Save files and notify users when ready."],
         ),
         ("Do not save files and folders.", ["Do not save files and folders."]),
         ("Return CSV or JSON.", ["Return CSV or JSON."]),
         ("Fetch reports. Send receipts.", ["Fetch reports.", "Send receipts."]),
         (
             "Download and summarize the transcript.",
-            [
-                "Download the transcript.",
-                "Summarize the transcript.",
-            ],
+            ["Download and summarize the transcript."],
+        ),
+        (
+            "Download the transcript and summarize it.",
+            ["Download the transcript and summarize it."],
         ),
         (
             "Watch YouTube URLs via CLI scripts and report download errors.",
-            [
-                "Watch YouTube URLs via CLI scripts.",
-                "Report download errors.",
-            ],
+            ["Watch YouTube URLs via CLI scripts and report download errors."],
         ),
         (
             "Download or fetch video metadata and write JSON output to stdout",
-            [
-                "Download or fetch video metadata",
-                "Write JSON output to stdout",
-            ],
+            ["Download or fetch video metadata and write JSON output to stdout"],
         ),
         (
             "If subtitles are unavailable, notify the user and do not invent a transcript.",
             [
-                "If subtitles are unavailable, notify the user.",
-                "If subtitles are unavailable, do not invent a transcript.",
+                "If subtitles are unavailable, notify the user and do not invent a transcript."
             ],
         ),
         (
             "Do not delete files and do not overwrite configs.",
-            [
-                "Do not delete files.",
-                "Do not overwrite configs.",
-            ],
+            ["Do not delete files and do not overwrite configs."],
         ),
         (
             "The CLI validates input and the server sends notifications.",
-            [
-                "The CLI validates input.",
-                "The server sends notifications.",
-            ],
+            ["The CLI validates input and the server sends notifications."],
         ),
     ],
 )
@@ -269,13 +247,12 @@ def test_behaviors_without_parser(skill, monkeypatch):
 
 def test_usage_list_keeps_shared_condition():
     prefix = "Use when you need to "
-    assert atomic(prefix + "create a chart, filter records, or export data.") == [
-        prefix + "create a chart.",
-        prefix + "filter records.",
-        prefix + "export data.",
-    ]
-    text = prefix + "return JSON or CSV."
-    assert atomic(text) == [text]
+    for suffix in (
+        "create a chart, filter records, or export data.",
+        "return JSON or CSV.",
+    ):
+        text = prefix + suffix
+        assert atomic(text) == [text]
 
 
 def test_hub_download_and_labels(nli_fixture, monkeypatch):
@@ -334,55 +311,18 @@ def test_chat_override_and_invalid_reply(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        (
-            "Users can create invoices, send reminders, or export data.",
-            [
-                "Users can create invoices.",
-                "Users can send reminders.",
-                "Users can export data.",
-            ],
-        ),
-        (
-            "If offline, save and encrypt the report.",
-            [
-                "If offline, save the report.",
-                "If offline, encrypt the report.",
-            ],
-        ),
-        (
-            "The tool reads files and writes reports.",
-            [
-                "The tool reads files.",
-                "The tool writes reports.",
-            ],
-        ),
-        ("Save images and audio files.", ["Save images and audio files."]),
-        (
-            "Use this tool to parse XML, convert images, and generate captions.",
-            [
-                "Use this tool to parse XML.",
-                "Use this tool to convert images.",
-                "Use this tool to generate captions.",
-            ],
-        ),
-        (
-            "The agent must fetch and validate the data.",
-            [
-                "The agent must fetch the data.",
-                "The agent must validate the data.",
-            ],
-        ),
-    ],
-)
-def test_coordination(text, expected):
-    assert atomic(text) == expected
-
-
-@pytest.mark.parametrize(
     "text",
     [
+        "Users can create invoices, send reminders, or export data.",
+        "If offline, save and encrypt the report.",
+        "The tool reads files and writes reports.",
+        "Save images and audio files.",
+        "Use this tool to parse XML, convert images, and generate captions.",
+        "The agent must fetch and validate the data.",
+        "Collect logs to enable analysis, auditing, and reporting.",
+        "Enable indexing, search, and export.",
+        "Open and inspect the archive.",
+        "Compare old and new records.",
         "Provide tools for scheduling, inventory, and order processing.",
         "The service tracks payments and refund requests.",
         "Monitor messages and spam reports.",
@@ -390,7 +330,7 @@ def test_coordination(text, expected):
         "Print version and exit",
     ],
 )
-def test_noun_enumeration_is_one_proposition(text):
+def test_compound_sentences_stay_intact(text):
     assert atomic(text) == [text]
 
 
@@ -439,19 +379,6 @@ def test_structural_context_filters_noise(tmp_path):
     assert experiment(replay=result, start="units", stop="units") == result
 
 
-def test_purpose_list():
-    assert atomic("Collect logs to enable analysis, auditing, and reporting.") == [
-        "Collect logs to enable analysis.",
-        "Collect logs to enable auditing.",
-        "Collect logs to enable reporting.",
-    ]
-    assert atomic("Enable indexing, search, and export.") == [
-        "Enable indexing.",
-        "Enable search.",
-        "Enable export.",
-    ]
-
-
 def test_extract_offsets_and_replay(tmp_path):
     text = "Fetch café logs. Save files or export files."
     (tmp_path / "task.md").write_text(text)
@@ -467,50 +394,14 @@ def test_extract_offsets_and_replay(tmp_path):
         {
             "span": 0,
             "sentence": [17, 44],
-            "target": [17, 27],
-            "text": "Save files.",
-        },
-        {
-            "span": 0,
-            "sentence": [17, 44],
-            "target": [31, 43],
-            "text": "Export files.",
+            "target": [17, 44],
+            "text": "Save files or export files.",
         },
     ]
-    assert render_unit(report, report["units"][2]) == "Export files."
-    report["units"][2]["target"] = [0, 43]
+    assert render_unit(report, report["units"][1]) == "Save files or export files."
+    report["units"][1]["target"] = [0, 44]
     with pytest.raises(ValueError, match="target offsets"):
         experiment(replay=report, classifier=classify)
-
-
-def test_preserve_shared_context():
-    text = "If offline, save and encrypt the report."
-    units = list(segment({"text": text, "kind": "inline"}))
-    assert len(units) == 2
-    for unit in units:
-        assert text[slice(*unit["sentence"])] == text
-    assert [u["text"] for u in units] == [
-        "If offline, save the report.",
-        "If offline, encrypt the report.",
-    ]
-    assert atomic("Compare old and new records.") == ["Compare old and new records."]
-
-
-def test_shared_object_and_purpose_targets():
-    assert atomic("Open and inspect the archive.") == [
-        "Open the archive.",
-        "Inspect the archive.",
-    ]
-    assert atomic("Use when you need to create a chart or filter records.") == [
-        "Use when you need to create a chart.",
-        "Use when you need to filter records.",
-    ]
-    assert atomic("If storage is full, return an error.") == [
-        "If storage is full, return an error."
-    ]
-    assert atomic("Save files when asked to open and inspect them.") == [
-        "Save files when asked to open and inspect them."
-    ]
 
 
 def test_markdown_noise_filtered_and_inline_normalized(tmp_path):
@@ -542,8 +433,7 @@ def test_markdown_noise_filtered_and_inline_normalized(tmp_path):
     report = experiment(tmp_path, stop="units")
     units = [render_unit(report, u) for u in report["units"]]
     assert units == [
-        "Watch URLs via CLI scripts.",
-        "Report download errors.",
+        "Watch URLs via CLI scripts and report download errors.",
         "Validate input",
         "Note: Contrast the actual fixture before exporting.",
         'On a TTY, prompt "Continue now? [Y/n]" and save the result.',
@@ -559,20 +449,19 @@ def test_fixture_skills_clean_candidates(youtube_skill, summarizer_skill):
     assert "YouTube URL" not in yt_units
     assert "Optional output path" not in yt_units
     assert "invalid URL" not in yt_units
-    assert "Watch YouTube URLs via CLI scripts." in yt_units
-    assert "Report download errors." in yt_units
-    assert "Download or fetch video metadata" in yt_units
-    assert "Write JSON output to stdout" in yt_units
-    assert "Exit non-zero when the URL is invalid" in yt_units
-    assert "Print stderr when the URL is invalid" in yt_units
+    assert "Watch YouTube URLs via CLI scripts and report download errors." in yt_units
+    assert "Download or fetch video metadata and write JSON output to stdout" in yt_units
+    assert "Exit non-zero and print stderr when the URL is invalid" in yt_units
 
     sm = experiment(summarizer_skill, stop="units")
     sm_units = [render_unit(sm, u) for u in sm["units"]]
     assert "Text Summarizer" not in sm_units
     assert "Capabilities" not in sm_units
     assert "Notes" not in sm_units
-    assert "Summarize long documents." in sm_units
-    assert "Answer user questions in natural language." in sm_units
+    assert (
+        "Summarize long documents and answer user questions in natural language."
+        in sm_units
+    )
 
 
 def test_deduplicate_exact_candidates(tmp_path):
@@ -659,10 +548,14 @@ def test_deduplicate_exact_candidates(tmp_path):
             "Check the docs. This skill is primarily live-agent oriented.",
             ["Check the docs.", "This skill is primarily live-agent oriented."],
         ),
-        # Coordinated clauses where clause 2 contains an unbound anaphor stay intact.
+        # Coordinated and compound sentences always stay intact verbatim.
         (
             "Read the output and summarize it for the user.",
             ["Read the output and summarize it for the user."],
+        ),
+        (
+            "Read the output and write a summary for the user.",
+            ["Read the output and write a summary for the user."],
         ),
         (
             "The agent must read the output and summarize it for the user.",
@@ -673,6 +566,10 @@ def test_deduplicate_exact_candidates(tmp_path):
             ["The script loads the file. The script parses it."],
         ),
         (
+            "Validate the schema. The agent must not skip that.",
+            ["Validate the schema. The agent must not skip that."],
+        ),
+        (
             "Download the files and archive them.",
             ["Download the files and archive them."],
         ),
@@ -680,10 +577,21 @@ def test_deduplicate_exact_candidates(tmp_path):
             "Parse the input and validate its schema.",
             ["Parse the input and validate its schema."],
         ),
-        # Guard-bound pronouns still split cleanly because the antecedent is carried.
         (
             "If errors occur, log them and notify the user.",
-            ["If errors occur, log them.", "If errors occur, notify the user."],
+            ["If errors occur, log them and notify the user."],
+        ),
+        (
+            "Validate the input and return an error if it is missing.",
+            ["Validate the input and return an error if it is missing."],
+        ),
+        (
+            "Read the output, validate the schema, and summarize it.",
+            ["Read the output, validate the schema, and summarize it."],
+        ),
+        (
+            "Read the output; write a summary for the user.",
+            ["Read the output; write a summary for the user."],
         ),
     ],
 )

@@ -47,33 +47,29 @@ Markdown-it parses Markdown and plain text blocks, recording container roles (`p
 
 Moonen, *Generating Robust Parsers Using Island Grammars* (WCRE 2001), motivates recovering relevant fragments from heterogeneous sources. We use [Tree-sitter](https://tree-sitter.github.io/tree-sitter/) concrete syntax trees with error recovery, without implementing Moonen’s grammar formalism.
 
-### 2. Segment propositions
+### 2. Segment sentences
 
-An atomic unit is a self-contained, sentence-level proposition expressing one action, goal, obligation or constraint in context. Chunking stops before classification. Run `experiment(bundle, stop="units")` to inspect it directly.
+A candidate unit is a self-contained, verbatim sentence (or a short coalesced sequence of up to 3 sentences when a follow-up depends on prior context) expressing an intended responsibility, goal, obligation or constraint. Chunking stops before classification. Run `experiment(bundle, stop="units")` to inspect it directly.
 
 1. **Demarcate and filter non-prose noise.** Headings, fenced and indented code blocks, HTML blocks, table header cells, pure code/link/badge inline spans, field names, identity/packaging metadata scalars, shebangs, linter/license comments, regex patterns, CLI invocations, URLs/paths and bare non-clause fragments remain in the Stage 1 `text` inventory only and do not enter `units`.
-2. **Normalize inline markup, split sentences, and coalesce context-dependent follow-ups.** Markdown emphasis, inline code and links are normalized to plain text while preserving an exact character map back to the raw block. Sentence segmentation protects abbreviations, technical dotted identifiers, inline code and quoted prompts, and splits semicolon-separated independent clauses. Adjacent sentences within the same block are coalesced (up to 3 sentences) when a follow-up sentence contains an unbound referential pronoun/demonstrative (`it`, `they`, `them`, `this`, `that`, etc., excluding dummy `it` and intra-sentence antecedents), begins with a discourse continuation cue (`Otherwise`, `Instead`, `Then`, etc.), or provides short remediation immediately after an `Error:`/`Warning:` diagnostic (e.g. “Error: yt-dlp not found. Please install it.” stays intact). A ClausIE-style predicate gate ensures every candidate carries a grammatical verbal predicate rather than a bare noun phrase or error label.
-3. **Decompose compound sentences into atomic sentences.** Using the English dependency parser with verb-inflection agreement and conservative coordination/negation rules, coordinated independent clauses and verbal predicates are split into self-contained atomic sentences while preserving shared conditional/temporal guards (EARS), shared subjects/modals, infinitive frames, shared direct objects (`and`), and explicit polarity (MinIE). Ambiguous noun enumerations, alternative verb pairs sharing an object with `or`, coordination inside conditional guards, and multi-sentence coalesced units remain intact.
+2. **Normalize inline markup and segment sentences faithfully.** Markdown emphasis, inline code and links are normalized to plain text while preserving an exact character map back to the raw block. Sentence segmentation protects abbreviations, technical dotted identifiers, inline code and quoted prompts, and recovers breaks after path-ending periods. Sentences are never split or rewritten internally on `and`, `or`, or `;`, keeping every candidate faithful to the author’s wording and guard/polarity scope.
+3. **Coalesce context-dependent follow-up sentences.** Adjacent sentences within the same block are coalesced (up to 3 sentences / 400 characters) when a follow-up sentence contains an unbound referential 3rd-person pronoun or demonstrative (`it`, `they`, `them`, `this`, `that`, etc., excluding dummy `it`, self-referential heads like `This skill`, and valid intra-sentence antecedents while enforcing Binding Principle B for object/oblique pronouns), begins with a discourse continuation cue (`Otherwise`, `Instead`, `Then`, etc.), or provides short remediation immediately after an `Error:`/`Warning:` diagnostic (e.g. “Error: yt-dlp not found. Please install it.” stays intact). A ClausIE-style predicate gate ensures every candidate carries a grammatical verbal predicate rather than a bare noun phrase or error label.
 4. **Deduplicate exact candidates.** Normalize each candidate with NFKC, quote/dash folding, whitespace collapse, casefolding and trailing punctuation trimming (preserving `?`), keeping the first occurrence in deterministic order.
 
-The default splitter v5 emits `span` (index into `text`), `sentence` and `target` (Python Unicode character offsets relative to the raw extracted block, inclusive start and exclusive end), and `text` (the clean, self-contained atomic sentence candidate). Group by `span` and `sentence` to inspect atomic propositions derived from the same source sentence. For “Download and summarize the transcript.” the emitted atomic sentences are “Download the transcript.” and “Summarize the transcript.”; for “If subtitles are unavailable, notify the user and do not invent a transcript.” both resulting sentences retain the leading condition and their respective polarity.
+The default splitter v6 emits `span` (index into `text`), `sentence` and `target` (identical Python Unicode character offsets relative to the raw extracted block, inclusive start and exclusive end), and `text` (the clean, self-contained sentence candidate).
 
 ```python
-from itertools import groupby
 from askt.intents import experiment
 
 report = experiment("./skill", stop="units")
-def location(u):
-    return u["span"], tuple(u["sentence"])
-
-for (index, (start, end)), group in groupby(report["units"], location):
-    block = report["text"][index]["text"]
-    print(block[start:end], [u["text"] for u in group])
+for unit in report["units"]:
+    span = report["text"][unit["span"]]
+    print(f"{span['file']}:{span['line']}", unit["text"])
 ```
 
-For string classifiers and extracted statements, `render_unit(report, unit)` returns `unit["text"]` directly (falling back to offset rendering only when replaying legacy Schema 2 checkpoints without `text`). Schema 1 and earlier Schema 2 checkpoints can still be replayed as saved. Re-extract from source for current structural metadata, noise filtering and atomic sentences. Use `askt generate ./skill --refresh` to replace cached extraction results.
+For string classifiers and extracted statements, `render_unit(report, unit)` returns `unit["text"]` directly (falling back to offset rendering only when replaying legacy Schema 2 checkpoints without `text`). Schema 1 and earlier Schema 2 checkpoints can still be replayed as saved. Re-extract from source for current structural metadata, noise filtering and sentence-level coalescing. Use `askt generate ./skill --refresh` to replace cached extraction results.
 
-[Abualhaija et al. (EMSE 2020)](https://doi.org/10.1007/s10664-020-09864-1) motivate sentence-level requirements demarcation, multi-sentence coalescing and filtering auxiliary document elements. [Choi et al. (TACL 2021)](https://aclanthology.org/2021.tacl-1.27/) motivate preserving stand-alone interpretability across anaphoric sentence boundaries. [ClausIE](https://doi.org/10.1145/2488388.2488420) and [DisSim](https://aclanthology.org/P19-1333/) motivate dependency-driven clause identification and discourse-aware sentence splitting. [PropSegmEnt](https://aclanthology.org/2023.findings-acl.565/) and [Dense X Retrieval](https://aclanthology.org/2024.emnlp-main.845/) motivate minimal, self-contained atomic propositions. [MinIE](https://aclanthology.org/D17-1278/) motivates preserving polarity and modality, and [EARS](https://doi.org/10.1109/RE.2009.9) motivates carrying conditional/temporal triggers into each split obligation. ASKT adapts these ideas with offline syntactic heuristics; it does not resolve arbitrary nested coordination or cross-paragraph pronouns.
+[Abualhaija et al. (EMSE 2020)](https://doi.org/10.1007/s10664-020-09864-1) motivate sentence-level requirements demarcation, multi-sentence coalescing and filtering auxiliary document elements. [Choi et al. (TACL 2021)](https://aclanthology.org/2021.tacl-1.27/) motivate preserving stand-alone interpretability across anaphoric sentence boundaries, and [ClausIE](https://doi.org/10.1145/2488388.2488420) motivates gating candidates on verbal predicates. ASKT adapts these ideas with offline syntactic heuristics; it does not resolve cross-paragraph pronouns or rewrite author phrasing.
 
 ### 3. Classify each unit
 
