@@ -659,6 +659,32 @@ def test_deduplicate_exact_candidates(tmp_path):
             "Check the docs. This skill is primarily live-agent oriented.",
             ["Check the docs.", "This skill is primarily live-agent oriented."],
         ),
+        # Coordinated clauses where clause 2 contains an unbound anaphor stay intact.
+        (
+            "Read the output and summarize it for the user.",
+            ["Read the output and summarize it for the user."],
+        ),
+        (
+            "The agent must read the output and summarize it for the user.",
+            ["The agent must read the output and summarize it for the user."],
+        ),
+        (
+            "The script loads the file. The script parses it.",
+            ["The script loads the file. The script parses it."],
+        ),
+        (
+            "Download the files and archive them.",
+            ["Download the files and archive them."],
+        ),
+        (
+            "Parse the input and validate its schema.",
+            ["Parse the input and validate its schema."],
+        ),
+        # Guard-bound pronouns still split cleanly because the antecedent is carried.
+        (
+            "If errors occur, log them and notify the user.",
+            ["If errors occur, log them.", "If errors occur, notify the user."],
+        ),
     ],
 )
 def test_anaphora_and_discourse_coalescing(text, expected):
