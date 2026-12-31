@@ -214,13 +214,14 @@ askt generate ./skill                                    # reuse full extraction
 Extract intents and behaviors from a skill directory. Writes `<skill>/.askt/extract.json` unless `-o` overrides the artifact root.
 
 ```bash
-askt extract [-h] [--intents-only | --behaviors-only] [--model MODEL] [-o DIR] [--llm] [--extractor NAME] [--list-engines] [skill]
+askt extract [-h] [--intents-only | --behaviors-only] [--model MODEL] [--exclude PATTERN] [-o DIR] [--llm] [--extractor NAME] [--list-engines] [skill]
 ```
 
 | Argument / flag | Meaning |
 |-----------------|--------|
 | `skill` | Path to the skill directory (**required** unless `--list-engines`) |
 | `-o`, `--output DIR` | Artifact root (default: `<skill>/.askt`) |
+| `--exclude PATTERN` | Exclude a file, directory, or glob pattern from extraction (repeatable, e.g. `--exclude skill-card.md --exclude 'references/*.md'`) |
 | `--llm` | Use the `llm` extract engine (requires LLM env; see below) |
 | `--extractor NAME` | Select engine by name (default: `deterministic`). Do not combine with `--llm` |
 | `--list-engines` | Print extract engines and exit `0` |
@@ -229,6 +230,8 @@ askt extract [-h] [--intents-only | --behaviors-only] [--model MODEL] [-o DIR] [
 
 ```bash
 askt extract ./my-skill
+askt extract ./my-skill --exclude skill-card.md
+askt extract ./my-skill --exclude skill-card.md --exclude "references/*.md"
 askt extract ./my-skill --intents-only
 askt extract ./my-skill --behaviors-only
 askt extract ./my-skill -o /tmp/askt-out
@@ -250,14 +253,16 @@ Generate **script-checkable** and **live-agent** candidates for a skill path.
 Does **not** accept a standalone extract file path—always pass a **skill directory**. Extract is loaded from (or written to) `<skill>/.askt/` (or `-o`).
 
 ```bash
-askt generate [-h] [-o DIR] [--llm] [--generator NAME] [--extractor NAME]
-              [--refresh] [--list-engines] [skill]
+askt generate [-h] [-o DIR] [--model MODEL] [--exclude PATTERN] [--llm]
+              [--generator NAME] [--extractor NAME] [--refresh]
+              [--list-engines] [skill]
 ```
 
 | Argument / flag | Meaning |
 |-----------------|--------|
 | `skill` | Path to the skill directory (**required** unless `--list-engines`) |
 | `-o`, `--output DIR` | Artifact root (default: `<skill>/.askt`) |
+| `--exclude PATTERN` | Exclude a file, directory, or glob pattern during extraction (repeatable; forces fresh extraction) |
 | `--llm` | Use the `llm` generate engine; when auto-extract/`--refresh` runs, also uses LLM extract unless `--extractor` overrides |
 | `--generator NAME` | Select generate engine (default: `deterministic`). Do not combine with `--llm` |
 | `--extractor NAME` | Engine used when extract must run (missing artifact or `--refresh`) |
@@ -270,12 +275,13 @@ askt generate [-h] [-o DIR] [--llm] [--generator NAME] [--extractor NAME]
 |-----------|----------|
 | No `extract.json` | Auto-run extract, then generate |
 | `extract.json` exists | Reuse it (no re-extract) |
-| `--refresh` | Re-extract, then generate |
+| `--refresh` or `--exclude` | Re-extract, then generate |
 
 **Examples**
 
 ```bash
 askt generate ./my-skill
+askt generate ./my-skill --exclude skill-card.md
 askt generate ./my-skill --refresh
 askt generate ./my-skill --generator deterministic
 askt generate --list-engines

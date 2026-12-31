@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 from functools import lru_cache
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 GRAMMARS = {
     ".py": "python",
@@ -211,6 +212,61 @@ def document(data, suffix, warn):
             row = token.map[0]
 
 
+def is_excluded(path: Path, rel: str, exclude=()) -> bool:
+    """Match a bundle file or directory against Path objects or glob/path patterns."""
+    if not exclude:
+        return False
+    posix_rel = PurePosixPath(rel)
+    parts = posix_rel.parts
+    for entry in exclude:
+        if isinstance(entry, Path):
+            if path == entry:
+                return True
+            try:
+                if path.resolve() == entry.resolve():
+                    return True
+            except OSError:
+                pass
+            continue
+        if not isinstance(entry, str):
+            continue
+        raw = entry.strip()
+        if not raw:
+            continue
+        raw_path = Path(raw)
+        if raw_path.is_absolute():
+            if path == raw_path:
+                return True
+            try:
+                if path.resolve() == raw_path.resolve():
+                    return True
+            except OSError:
+                pass
+            continue
+        pattern = raw.replace("\\", "/")
+        while pattern.startswith("./"):
+            pattern = pattern[2:]
+        pattern = pattern.rstrip("/")
+        if not pattern:
+            continue
+        if "/" in pattern:
+            if (
+                rel == pattern
+                or rel.startswith(pattern + "/")
+                or fnmatch.fnmatch(rel, pattern)
+                or posix_rel.match(pattern)
+            ):
+                return True
+        else:
+            if (
+                path.name == pattern
+                or fnmatch.fnmatch(path.name, pattern)
+                or any(fnmatch.fnmatch(part, pattern) for part in parts[:-1])
+            ):
+                return True
+    return False
+
+
 def collect(root: Path, *, exclude=()):
     if not root.is_dir() or root.is_symlink():
         raise ValueError("Expected a skill directory")
@@ -220,18 +276,24 @@ def collect(root: Path, *, exclude=()):
         notes.append(f"Unreadable directory: {exc.filename}")
 
     for folder, dirs, files in os.walk(root, onerror=error):
+        folder_path = Path(folder)
         dirs[:] = sorted(
             d
             for d in dirs
             if not d.startswith(".")
             and d not in IGNORE
-            and not (Path(folder) / d).is_symlink()
+            and not (folder_path / d).is_symlink()
+            and not is_excluded(
+                folder_path / d,
+                (folder_path / d).relative_to(root).as_posix(),
+                exclude,
+            )
         )
         for name in sorted(files):
-            path = Path(folder) / name
-            if path in exclude:
-                continue
+            path = folder_path / name
             rel = path.relative_to(root).as_posix()
+            if is_excluded(path, rel, exclude):
+                continue
             ext = path.suffix.lower()
 
             def warn(reason, source=rel):

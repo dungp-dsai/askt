@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Protocol
 
@@ -31,6 +32,7 @@ def run_extract(
     engine_name: str | None = None,
     output: Path | None = None,
     llm_config: object | None = None,
+    exclude: Sequence[str | Path] = (),
 ) -> tuple[dict, Path]:
     skill = load_skill(skill_path)
     engine = registry.get(engine_name)
@@ -43,9 +45,10 @@ def run_extract(
         raise ValueError("Invalid extraction scope")
     if scope == "behaviors" and (model or engine.requires_llm):
         raise ValueError("Behavior analysis cannot use a model or LLM enrichment")
-    options = {}
+    options: dict = {}
+    excluded: list[str | Path] = list(exclude)
     if output and scope != "behaviors":
-        options["exclude"] = {
+        excluded.extend(
             output.expanduser().resolve() / name
             for name in (
                 "extract.json",
@@ -53,7 +56,9 @@ def run_extract(
                 "intents.json",
                 "behaviors.json",
             )
-        }
+        )
+    if excluded:
+        options["exclude"] = tuple(excluded)
     if scope != "full":
         options["scope"] = scope
     if model and not engine.requires_llm:

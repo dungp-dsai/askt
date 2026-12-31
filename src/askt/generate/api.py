@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Protocol
 
@@ -33,12 +34,15 @@ def run_generate(
     refresh: bool = False,
     llm_config: object | None = None,
     use_llm_for_extract: bool = False,
+    exclude: Sequence[str | Path] = (),
 ) -> tuple[dict, Path]:
     """Generate candidates for a skill path; auto-extract or reuse extract.json."""
     skill = load_skill(skill_path)
     extract_file = extract_path(skill.path, output)
 
-    need_extract = refresh or bool(model) or not extract_file.is_file()
+    need_extract = (
+        refresh or bool(model) or bool(exclude) or not extract_file.is_file()
+    )
     if not need_extract:
         extract_payload = read_extract(extract_file)
         need_extract = extract_payload.get(
@@ -57,6 +61,7 @@ def run_generate(
             model=model,
             output=output,
             llm_config=extract_llm,
+            exclude=exclude,
         )
 
     engine = registry.get(engine_name)
