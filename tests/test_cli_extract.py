@@ -80,3 +80,54 @@ def test_extract_llm_privacy_warning(
     captured = capsys.readouterr()
     assert code == 0, captured.err
     assert "Warning" in captured.err or "remote" in captured.err.lower()
+
+
+def test_extract_exclude_repeatable_files(clean_summarizer: Path) -> None:
+    (clean_summarizer / "skill-card.md").write_text(
+        "Always emit catalog badges for marketing listings.\n", encoding="utf-8"
+    )
+    refs = clean_summarizer / "references"
+    refs.mkdir()
+    (refs / "notes.md").write_text(
+        "Always log verbose debug telemetry.\n", encoding="utf-8"
+    )
+
+    result = run_askt(
+        "extract",
+        str(clean_summarizer),
+        "--exclude",
+        "skill-card.md",
+        "--exclude",
+        "references/*.md",
+    )
+    assert result.returncode == 0, result.stderr
+    data = json.loads((clean_summarizer / ".askt" / "extract.json").read_text())
+    text_files = {span["file"] for span in data["intent_pipeline"]["text"]}
+    intent_files = {i["source"]["file"] for i in data["intents"]}
+    assert "SKILL.md" in text_files
+    assert "skill-card.md" not in text_files
+    assert "references/notes.md" not in text_files
+    assert "skill-card.md" not in intent_files
+    assert "references/notes.md" not in intent_files
+
+
+def test_extract_exclude_behaviors_script(clean_askt: Path) -> None:
+    helper = clean_askt / "scripts" / "helper.py"
+    helper.write_text(
+        'import subprocess\nsubprocess.run(["echo", "hi"], check=True)\n',
+        encoding="utf-8",
+    )
+
+    result = run_askt(
+        "extract",
+        str(clean_askt),
+        "--behaviors-only",
+        "--exclude",
+        "scripts/helper.py",
+    )
+    assert result.returncode == 0, result.stderr
+    data = json.loads((clean_askt / ".askt" / "behaviors.json").read_text())
+    behavior_files = {b["source"]["file"] for b in data["behaviors"]}
+    assert behavior_files
+    assert "scripts/helper.py" not in behavior_files
+

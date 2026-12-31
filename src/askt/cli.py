@@ -35,6 +35,7 @@ def build_parser() -> argparse.ArgumentParser:
             "Examples:\n"
             "  askt doctor\n"
             "  askt extract path/to/skill\n"
+            "  askt extract path/to/skill --exclude skill-card.md\n"
             "  askt generate path/to/skill\n"
             "  askt generate path/to/skill --refresh\n"
             "  askt extract path/to/skill --llm\n"
@@ -176,6 +177,16 @@ def build_parser() -> argparse.ArgumentParser:
             "--model",
             help="Hugging Face NLI ID or local directory. With --llm, chat model name.",
         )
+        command.add_argument(
+            "--exclude",
+            action="append",
+            default=[],
+            metavar="PATTERN",
+            help=(
+                "Exclude matching file, directory, or glob pattern from extraction "
+                "(repeatable, e.g. --exclude skill-card.md --exclude 'references/*.md')"
+            ),
+        )
     return parser
 
 
@@ -237,6 +248,7 @@ def _cmd_extract(args: argparse.Namespace) -> int:
             engine_name=engine_name,
             output=args.output,
             llm_config=llm_config,
+            exclude=args.exclude,
         )
     except (SkillLoadError, ArtifactError, KeyError, ValueError, RuntimeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -287,6 +299,7 @@ def _cmd_generate(args: argparse.Namespace) -> int:
             model=args.model,
             llm_config=llm_config,
             use_llm_for_extract=use_llm_for_extract,
+            exclude=args.exclude,
         )
     except (SkillLoadError, ArtifactError, KeyError, ValueError, RuntimeError) as exc:
         print(f"error: {exc}", file=sys.stderr)

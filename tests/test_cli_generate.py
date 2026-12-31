@@ -67,3 +67,21 @@ def test_generate_stable_ids(clean_askt: Path) -> None:
     assert r2.returncode == 0
     c2 = json.loads((clean_askt / ".askt" / "generate.json").read_text())["candidates"]
     assert [c["id"] for c in c1] == [c["id"] for c in c2]
+
+
+def test_generate_exclude_triggers_reextract(clean_summarizer: Path) -> None:
+    (clean_summarizer / "skill-card.md").write_text(
+        "Always export catalog metadata to YAML.\n", encoding="utf-8"
+    )
+    first = run_askt("extract", str(clean_summarizer))
+    assert first.returncode == 0, first.stderr
+    before = json.loads((clean_summarizer / ".askt" / "extract.json").read_text())
+    assert "skill-card.md" in {span["file"] for span in before["intent_pipeline"]["text"]}
+
+    gen_res = run_askt("generate", str(clean_summarizer), "--exclude", "skill-card.md")
+    assert gen_res.returncode == 0, gen_res.stderr
+    after = json.loads((clean_summarizer / ".askt" / "extract.json").read_text())
+    assert "skill-card.md" not in {span["file"] for span in after["intent_pipeline"]["text"]}
+    gen = json.loads((clean_summarizer / ".askt" / "generate.json").read_text())
+    assert gen["candidates"]
+

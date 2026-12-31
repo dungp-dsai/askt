@@ -8,6 +8,7 @@ from pathlib import Path
 
 from askt.classify.checkability import classify_intent
 from askt.intents import experiment, render_unit
+from askt.intents.text import is_excluded
 from askt.intents.zero_shot import NLI
 from askt.skill.models import Behavior, Intent, SkillPackage, SourceRef
 
@@ -65,14 +66,16 @@ def _behavior_from_node(
     return None
 
 
-def _extract_behaviors(skill: SkillPackage) -> list[Behavior]:
+def _extract_behaviors(skill: SkillPackage, *, exclude=()) -> list[Behavior]:
     behaviors: list[Behavior] = []
     idx = 1
     for script in skill.scripts:
+        relative = script.relative_to(skill.path).as_posix()
+        if is_excluded(script, relative, exclude):
+            continue
         try:
             tree = ast.parse(script.read_text(encoding="utf-8"), filename=str(script))
         except SyntaxError:
-            relative = script.relative_to(skill.path).as_posix()
             behaviors.append(
                 Behavior(
                     id=f"B{idx}",
@@ -145,7 +148,7 @@ def extract(
             label["intent_id"] = intent.id
         payload["intents"] = [i.to_dict() for i in intents]
     if scope != "intents":
-        behaviors = _extract_behaviors(skill)
+        behaviors = _extract_behaviors(skill, exclude=exclude)
         payload["behaviors"] = [b.to_dict() for b in behaviors]
         if scope == "full":
             payload["undeclared"] = _undeclared(intents, behaviors)

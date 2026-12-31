@@ -665,4 +665,50 @@ def test_anaphora_and_discourse_coalescing(text, expected):
     assert atomic(text) == expected
 
 
+def test_collect_exclude_patterns(tmp_path):
+    (tmp_path / "SKILL.md").write_text("Summarize documents accurately.\n")
+    (tmp_path / "skill-card.md").write_text("Publish the catalog card.\n")
+    refs = tmp_path / "references"
+    refs.mkdir()
+    (refs / "skill-card.md").write_text("Publish the nested catalog card.\n")
+    (refs / "guide.md").write_text("Explain configuration options clearly.\n")
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "notes.txt").write_text("Keep scratch notes short.\n")
+    (docs / "extra.md").write_text("Provide extra examples.\n")
+    drafts = tmp_path / "drafts"
+    drafts.mkdir()
+    (drafts / "wip.md").write_text("Draft an unfinished workflow.\n")
 
+    def files_for(exclude):
+        report = experiment(tmp_path, stop="text", exclude=exclude)
+        assert not report["notes"]
+        return {span["file"] for span in report["text"]}
+
+    # Basename matches at root and nested paths
+    assert files_for(("skill-card.md",)) == {
+        "SKILL.md",
+        "references/guide.md",
+        "docs/notes.txt",
+        "docs/extra.md",
+        "drafts/wip.md",
+    }
+
+    # Relative path targets only that path
+    assert "references/guide.md" not in files_for(("references/guide.md",))
+    assert "references/skill-card.md" in files_for(("references/guide.md",))
+
+    # Globs match extension and directory patterns
+    after_globs = files_for(("*.txt", "docs/*.md"))
+    assert "docs/notes.txt" not in after_globs
+    assert "docs/extra.md" not in after_globs
+    assert "SKILL.md" in after_globs
+
+    # Directory name (with or without trailing slash) prunes subtree
+    assert "drafts/wip.md" not in files_for(("drafts/",))
+    assert "drafts/wip.md" not in files_for(("drafts",))
+
+    # Absolute path string excludes only the exact file
+    after_abs = files_for((str(tmp_path / "skill-card.md"),))
+    assert "skill-card.md" not in after_abs
+    assert "references/skill-card.md" in after_abs
